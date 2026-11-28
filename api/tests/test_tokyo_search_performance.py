@@ -154,7 +154,7 @@ class TokyoSearchPerformanceTest(unittest.TestCase):
                     [(self.start, self.first), (self.first, self.second)],
                 )
 
-    def test_heuristic_is_cached_only_for_one_search(self):
+    def test_cost_bound_uses_graph_weights_without_geographic_estimates(self):
         graph = nx.DiGraph()
         for node, lat in ((self.start, 35.0), (self.first, 36.0), (self.second, 37.0), (self.target, 38.0)):
             graph.add_node(node, lat=lat, lon=139.0)
@@ -174,7 +174,7 @@ class TokyoSearchPerformanceTest(unittest.TestCase):
                 )
                 self.assertEqual(
                     sum(call.args[0] == lat for call in distance.call_args_list),
-                    1,
+                    0,
                 )
 
     def test_bus_only_with_virtual_destination_keeps_path_and_arrival(self):

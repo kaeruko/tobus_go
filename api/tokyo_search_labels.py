@@ -16,6 +16,7 @@ from route_engine import RouteContractError, RouteSearchLimitError
 from reviewed_walk_time import walk_edge_resource_meters
 from tokyo_few_transfers_bounds import CostRoundingGuard, make_bounds
 from tokyo_time_bounds import make_time_bounds
+from tokyo_cost_bounds import build as make_cost_bounds
 from tokyo_time_rounding import TimeRoundingGuard
 from tokyo_route_signatures import transit_path_signature
 from transit_search_labels import (
@@ -57,10 +58,26 @@ def search_labels(graph, choices, start, target, *, mode, start_minute,
                   max_expanded=None, prepare_choices=None, time_bounds_choices=None,
                   initial_nodes=None):
     """Delegate with the unchanged Tokyo clocks, bounds and selected runs."""
+    cost_heuristic = None
+
+    def cost_priority(node):
+        if cost_heuristic is None:
+            raise RouteContractError("Tokyo cost lower bound used before preparation")
+        return cost_heuristic(node)
+
     def prepare_bounds(check_deadline, deadline):
+        nonlocal cost_heuristic
         if prepare_choices is not None:
             prepare_choices(check_deadline)
         bounds = cost_bound = arrival_bound = None
+        if mode == "cost":
+            try:
+                cost_heuristic, _ = make_cost_bounds(
+                    graph, target, virtual_connections, edge_uses_rail,
+                    max_visited, check_deadline,
+                )
+            except ValueError as error:
+                raise RouteContractError(f"Tokyo cost lower bound is invalid: {error}") from error
         if mode == "time":
             # Static interval minima are shared by data version; the reverse graph
             # and destination bound live only for this query. Timetable waiting,
@@ -130,7 +147,7 @@ def search_labels(graph, choices, start, target, *, mode, start_minute,
         max_total_walk=max_total_walk, max_segment_walk=max_segment_walk,
         walk_speed=walk_speed, rail_boarding_minutes=rail_boarding_minutes,
         advance_time=advance_time, virtual_connections=virtual_connections,
-        edge_uses_rail=edge_uses_rail, heuristic=heuristic,
+        edge_uses_rail=edge_uses_rail, heuristic=cost_priority if mode == "cost" else heuristic,
         max_expanded=max_expanded, prepare_bounds=prepare_bounds,
         path_signature=lambda nodes: transit_path_signature(graph, nodes, transit_only=True),
         path_factory=SelectedPath, compact_queue=_compact_queue,

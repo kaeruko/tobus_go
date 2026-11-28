@@ -83,6 +83,12 @@ def _fan_in_graph(branches=10_000):
 
 
 def _search(graph, mode="cost", max_visited=30_000, advance_time=_advance_time):
+    # Isolate compaction from the production reverse cost priority as well.
+    with patch.object(labels, "make_cost_bounds", return_value=(lambda node: 0.0, {})):
+        yield from _search_with_bounds(graph, mode, max_visited, advance_time)
+
+
+def _search_with_bounds(graph, mode, max_visited, advance_time):
     return labels.search_labels(
         graph, _Choices(graph), START, TARGET, mode=mode, start_minute=0.0,
         max_search=5, max_visited=max_visited, max_travel_min=240,

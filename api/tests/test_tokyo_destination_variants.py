@@ -163,16 +163,16 @@ class TokyoDestinationVariantsTest(unittest.TestCase):
             ("phys", "later"): (1.0, 200.0),
             ("phys", "alternative-end"): (1.0, 100.0),
         }
-        # Force a same-itinerary cheaper completion to be discovered after the
-        # first emission. Even an inconsistent caller heuristic cannot refill
-        # the quota with another final alighting variant.
+        # Tokyo cost uses the reverse bound even when a caller supplies an
+        # inconsistent geographic estimate. The cheapest final alight wins
+        # and its later variants still cannot consume another candidate slot.
         candidates = _search(
             graph, virtual, mode="cost", max_search=2,
             heuristic=lambda node: 100.0 if node == ("line", "later", "main") else 0.0,
         )
         self.assertEqual([item["path"] for item in candidates],
-                         [[*main["near"], TARGET], [*alternative["alternative-end"], TARGET]])
-        self.assertEqual([item["cost"] for item in candidates], [11.0, 152.0])
+                         [[*main["later"], TARGET], [*alternative["alternative-end"], TARGET]])
+        self.assertEqual([item["cost"] for item in candidates], [4.0, 152.0])
         self.assertEqual([item["path"].edge_rides[1].run_id for item in candidates],
                          ["run:main:origin", "run:alternative:origin"])
 

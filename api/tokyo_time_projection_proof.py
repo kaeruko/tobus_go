@@ -82,7 +82,7 @@ _CONTRACT_OBJECTS = {
 # Ignore only Python 3.12's added empty type_params field, not executable code.
 _REVIEWED_AST_SHA256 = {
     "forward.search_labels": "7d337b1cbda6a90d01ac8418b809c7aa05fe62b1178a07d21723d17ca6d06bb0",
-    "integration.search_labels": "5521d55b8ee51e993180eedcc5a7c64167199ef8919882f2a0634d89b26ebff4",
+    "integration.search_labels": "75c9fc92d8d2ad265daec8914a58dff9d80571cfc93e7ae6df0d5a25f4d8016d",
     "integration._alight_minutes": "b12f86c9f461e9269ec5df73c7c1456f8ace23fcf425e1db6260344110d50bf7",
     "engine._tokyo_label_search": "2dc1334b171a279055810a3b22a78e8f092b4b9eb4f055820645d7b039359015",
     "engine.advance_time": "d8323f8f8046a46d1f35bb46f0c7cf586ed9a446163e3d12b15585dee484dcf9",
