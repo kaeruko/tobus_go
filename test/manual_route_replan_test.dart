@@ -27,7 +27,7 @@ Trip activeTrip(TripType type) => Trip(
 
 void main() {
   for (final type in TripType.values) {
-    testWidgets('${type.name} manual replan stays safe without a warning card', (
+    testWidgets('${type.name} manual replan hides unavailable action and raw diagnostics', (
       tester,
     ) async {
       final trip = activeTrip(type);
@@ -56,9 +56,8 @@ void main() {
 
       expect(find.text('次の乗換えに間に合わない可能性があります'), findsNothing);
       expect(find.text(reason), findsNothing);
-      expect(find.text('経路を見直す'), findsOneWidget);
-      final button = tester.widget<OutlinedButton>(find.byType(OutlinedButton));
-      expect(button.onPressed, isNull);
+      expect(find.text('経路を見直す'), findsNothing);
+      expect(find.byType(OutlinedButton), findsNothing);
       expect(find.byType(RouteReplanPreviewButton), findsOneWidget);
     });
   }
