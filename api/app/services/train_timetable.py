@@ -30,11 +30,11 @@ def _clock(minute: int) -> str:
     return f"{minute // 60:02d}:{minute % 60:02d}"
 
 
-def _validated_record(record: dict) -> tuple[str, str, str, int, int, int]:
+def _validated_record(record: dict, station_key: str | None = None) -> tuple[str, str, str, int, int, int]:
     if not isinstance(record, dict):
         raise ValueError("Rail timetable segment must be an object")
     run = record.get("run_key")
-    origin = record.get("origin_id")
+    origin = record.get("origin_id", station_key)
     dest = record.get("next_sta")
     sequence = record.get("stop_sequence")
     dep = record.get("dep")
@@ -91,7 +91,7 @@ def build_train_timetable(
                 "message": f"Required reviewed Toei rail source is missing: {source_name}",
             })
         records = (
-            record
+            (station, record)
             for station, rows in source.items()
             if _railway_id(station) == line_id
             for record in rows
@@ -114,7 +114,7 @@ def build_train_timetable(
                 f"Tokyo Metro feed covers {start} through {end}",
             )
         records = (
-            record
+            (record.get("origin_id"), record)
             for service, rows in by_service.items()
             if metro_service_is_active(manager, service, service_date)
             for record in rows
@@ -122,10 +122,10 @@ def build_train_timetable(
         )
 
     by_run = defaultdict(list)
-    for record in records:
+    for station_key, record in records:
         if operator_id == "toei_subway" and not record.get("calendar"):
             raise ValueError("Toei timetable lacks an explicit reviewed service calendar")
-        run, origin, dest, sequence, dep, arr = _validated_record(record)
+        run, origin, dest, sequence, dep, arr = _validated_record(record, station_key)
         if _railway_id(origin) != line_id or _railway_id(dest) != line_id:
             raise ValueError(f"Rail timetable run crosses a different line: {run!r}")
         if operator_id == "tokyo_metro":
