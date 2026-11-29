@@ -1701,5 +1701,11 @@
   "rideVehicleStopped": "この停留所に停車中",
   "rideVehicleMoving": "次の停留所へ移動中",
   "rideNextStop": "次の停留所",
-  "ridePositionNotConfirmed": "現在位置を停留所一覧で確認できません。リアルタイム情報を確認してください。"
+  "ridePositionNotConfirmed": "現在位置を停留所一覧で確認できません。リアルタイム情報を確認してください。",
+  "toeiSubwayMapTitle": "都営地下鉄路線図",
+  "toeiSubwayMapDescription": "4路線の駅順をオフラインで確認",
+  "toeiSubwayMapAll": "全路線",
+  "toeiSubwayMapFit": "全体を表示",
+  "toeiSubwayMapSchematic": "駅番号順の独自路線図です。実際の地理的位置や所要時間は表しません。ピンチ操作で拡大できます。",
+  "toeiSubwayMapAttribution": "駅データ：東京都交通局「都営地下鉄駅基本情報」（CC BY）。構成・作図：都営GO。"
 }

@@ -1701,5 +1701,11 @@
   "rideVehicleStopped": "正在此站停靠",
   "rideVehicleMoving": "前往下一站",
   "rideNextStop": "下一站",
-  "ridePositionNotConfirmed": "无法在站点列表中确认当前位置。请检查实时信息。"
+  "ridePositionNotConfirmed": "无法在站点列表中确认当前位置。请检查实时信息。",
+  "toeiSubwayMapTitle": "都营地铁线路图",
+  "toeiSubwayMapDescription": "离线查看四条线路的车站顺序",
+  "toeiSubwayMapAll": "全部线路",
+  "toeiSubwayMapFit": "适合屏幕",
+  "toeiSubwayMapSchematic": "按车站编号顺序绘制的原创示意图，不代表实际地理位置或乘车时间。可双指缩放。",
+  "toeiSubwayMapAttribution": "车站数据：东京都交通局（CC BY）。线路图制作：都营GO。"
 }

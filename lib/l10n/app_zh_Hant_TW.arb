@@ -1717,5 +1717,11 @@
   "rideVehicleStopped": "目前停靠此站",
   "rideVehicleMoving": "前往下一站",
   "rideNextStop": "下一站",
-  "ridePositionNotConfirmed": "無法在站點清單中確認目前位置。請查看即時資訊。"
+  "ridePositionNotConfirmed": "無法在站點清單中確認目前位置。請查看即時資訊。",
+  "toeiSubwayMapTitle": "都營地鐵路線圖",
+  "toeiSubwayMapDescription": "離線查看四條路線的車站順序",
+  "toeiSubwayMapAll": "全部路線",
+  "toeiSubwayMapFit": "符合螢幕大小",
+  "toeiSubwayMapSchematic": "依車站編號順序繪製的原創示意圖，不代表實際地理位置或搭乘時間。可雙指縮放。",
+  "toeiSubwayMapAttribution": "車站資料：東京都交通局（CC BY）。路線圖製作：都營GO。"
 }

@@ -23,6 +23,7 @@ import '../providers/ad_consent_provider.dart';
 import '../providers/route_search_provider.dart';
 import 'trip_list_page.dart';
 import 'trip_page.dart';
+import 'toei_subway_map_page.dart';
 
 class SettingsPage extends ConsumerStatefulWidget {
   const SettingsPage({super.key});
@@ -741,6 +742,22 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               onTap: adConsent!.busy
                   ? null
                   : () => ref.read(adConsentProvider.notifier).showPrivacyOptions(),
+            ),
+          ],
+
+          if (configuredCityKey == 'tokyo') ...[
+            const Divider(),
+            ListTile(
+              key: const ValueKey('toei-subway-map-entry'),
+              leading: const Icon(Icons.map_outlined),
+              title: Text(l10n.toeiSubwayMapTitle),
+              subtitle: Text(l10n.toeiSubwayMapDescription),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const ToeiSubwayMapPage(),
+                ),
+              ),
             ),
           ],
 

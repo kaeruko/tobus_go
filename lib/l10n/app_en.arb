@@ -1701,5 +1701,11 @@
   "rideVehicleStopped": "Stopped at this stop",
   "rideVehicleMoving": "Moving toward the next stop",
   "rideNextStop": "Next stop",
-  "ridePositionNotConfirmed": "Unable to confirm a position on this stop list. Check realtime updates."
+  "ridePositionNotConfirmed": "Unable to confirm a position on this stop list. Check realtime updates.",
+  "toeiSubwayMapTitle": "Toei Subway Map",
+  "toeiSubwayMapDescription": "Offline schematic of all four subway lines",
+  "toeiSubwayMapAll": "All lines",
+  "toeiSubwayMapFit": "Fit to screen",
+  "toeiSubwayMapSchematic": "Original schematic in station-number order, not a geographic map or travel-time guide. Pinch to zoom.",
+  "toeiSubwayMapAttribution": "Station data: Tokyo Metropolitan Bureau of Transportation (CC BY). Diagram: Toei GO."
 }
