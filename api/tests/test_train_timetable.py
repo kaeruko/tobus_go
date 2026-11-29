@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import date
 from types import SimpleNamespace
 
-import pytest
+import unittest
 from fastapi import HTTPException
 
 from app.services.train_timetable import build_train_timetable
@@ -36,52 +36,6 @@ def toe_row(run, sequence, next_stop, departure, arrival, calendar):
     }
 
 
-def test_toei_only_continuous_run_serves_destination():
-    weekday = "odpt.Calendar:Toei.Weekday"
-    holiday = "odpt.Calendar:Toei.SaturdayHoliday"
-    manager = SimpleNamespace(
-        train_patterns_weekday={
-            A: [
-                toe_row("through", 0, B, 600, 602, weekday),
-                toe_row("terminates", 0, B, 610, 612, weekday),
-                toe_row("gap", 0, B, 615, 617, weekday),
-            ],
-            B: [
-                toe_row("through", 1, C, 603, 608, weekday),
-                toe_row("gap", 3, C, 619, 622, weekday),
-                toe_row("unrelated", 1, C, 613, 617, weekday),
-            ],
-            C: [
-                toe_row("reverse", 0, B, 650, 652, weekday),
-            ],
-        },
-        train_patterns_weekend={
-            A: [toe_row("weekend", 0, B, 660, 662, holiday)],
-            B: [toe_row("weekend", 1, C, 663, 668, holiday)],
-        },
-    )
-    result = build_train_timetable(
-        manager,
-        station_id=A,
-        destination_id=C,
-        route_id="050",
-        operator_id="toei_subway",
-        service_date=date(2026, 11, 30),
-        day_type=Day("weekday", date(2026, 11, 30)),
-    )
-    assert result["times"] == ["10:00"]
-    holiday_result = build_train_timetable(
-        manager,
-        station_id=A,
-        destination_id=C,
-        route_id="050",
-        operator_id="toei_subway",
-        service_date=date(2026, 11, 29),
-        day_type=Day("holiday", date(2026, 11, 29)),
-    )
-    assert holiday_result["times"] == ["11:00"]
-
-
 def metro_row(run, service, route, sequence, origin, dest, dep, arr):
     return {
         "run_key": run, "train_num": run,
@@ -90,6 +44,7 @@ def metro_row(run, service, route, sequence, origin, dest, dep, arr):
         "operator_id": "tokyo_metro", "service_id": service,
         "route_id": route,
     }
+
 
 
 def _metro_manager():
@@ -124,51 +79,103 @@ def _metro_manager():
     )
 
 
-def test_metro_exact_service_date_and_through_run_after_midnight():
-    manager = _metro_manager()
-    monday = date(2026, 11, 30)
-    result = build_train_timetable(
-        manager, station_id=M_A, destination_id=M_C,
-        route_id="tokyo_metro:1", operator_id="tokyo_metro",
-        service_date=monday, day_type=Day("weekday", monday),
-    )
-    assert result["times"] == ["12:00"]
-    tuesday = date(2026, 12, 1)
-    result = build_train_timetable(
-        manager, station_id=M_A, destination_id=M_C,
-        route_id="tokyo_metro:1", operator_id="tokyo_metro",
-        service_date=tuesday, day_type=Day("weekday", tuesday),
-    )
-    assert result["times"] == ["23:50"]
-    # Reversing endpoints cannot infer a ride from the same concrete run.
-    reverse = build_train_timetable(
-        manager, station_id=M_C, destination_id=M_A,
-        route_id="tokyo_metro:1", operator_id="tokyo_metro",
-        service_date=tuesday, day_type=Day("weekday", tuesday),
-    )
-    assert reverse["times"] == []
 
-
-def test_metro_expired_feed_does_not_return_a_different_day():
-    service_date = date(2027, 3, 13)
-    with pytest.raises(HTTPException) as error:
-        build_train_timetable(
-            _metro_manager(), station_id=M_A, destination_id=M_C,
-            route_id="tokyo_metro:1", operator_id="tokyo_metro",
-            service_date=service_date, day_type=Day("saturday", service_date),
+class TrainTimetableTest(unittest.TestCase):
+    def test_toei_only_continuous_run_serves_destination(self):
+        weekday = "odpt.Calendar:Toei.Weekday"
+        holiday = "odpt.Calendar:Toei.SaturdayHoliday"
+        manager = SimpleNamespace(
+            train_patterns_weekday={
+                A: [
+                    toe_row("through", 0, B, 600, 602, weekday),
+                    toe_row("terminates", 0, B, 610, 612, weekday),
+                    toe_row("gap", 0, B, 615, 617, weekday),
+                ],
+                B: [
+                    toe_row("through", 1, C, 603, 608, weekday),
+                    toe_row("gap", 3, C, 619, 622, weekday),
+                    toe_row("unrelated", 1, C, 613, 617, weekday),
+                ],
+                C: [
+                    toe_row("reverse", 0, B, 650, 652, weekday),
+                ],
+            },
+            train_patterns_weekend={
+                A: [toe_row("weekend", 0, B, 660, 662, holiday)],
+                B: [toe_row("weekend", 1, C, 663, 668, holiday)],
+            },
         )
-    assert error.value.status_code == 400
-    assert error.value.detail["code"] == "train_timetable_date_out_of_range"
+        result = build_train_timetable(
+            manager,
+            station_id=A,
+            destination_id=C,
+            route_id="050",
+            operator_id="toei_subway",
+            service_date=date(2026, 11, 30),
+            day_type=Day("weekday", date(2026, 11, 30)),
+        )
+        assert result["times"] == ["10:00"]
+        holiday_result = build_train_timetable(
+            manager,
+            station_id=A,
+            destination_id=C,
+            route_id="050",
+            operator_id="toei_subway",
+            service_date=date(2026, 11, 29),
+            day_type=Day("holiday", date(2026, 11, 29)),
+        )
+        assert holiday_result["times"] == ["11:00"]
+    
+    
 
+    def test_metro_exact_service_date_and_through_run_after_midnight(self):
+        manager = _metro_manager()
+        monday = date(2026, 11, 30)
+        result = build_train_timetable(
+            manager, station_id=M_A, destination_id=M_C,
+            route_id="tokyo_metro:1", operator_id="tokyo_metro",
+            service_date=monday, day_type=Day("weekday", monday),
+        )
+        assert result["times"] == ["12:00"]
+        tuesday = date(2026, 12, 1)
+        result = build_train_timetable(
+            manager, station_id=M_A, destination_id=M_C,
+            route_id="tokyo_metro:1", operator_id="tokyo_metro",
+            service_date=tuesday, day_type=Day("weekday", tuesday),
+        )
+        assert result["times"] == ["23:50"]
+        # Reversing endpoints cannot infer a ride from the same concrete run.
+        reverse = build_train_timetable(
+            manager, station_id=M_C, destination_id=M_A,
+            route_id="tokyo_metro:1", operator_id="tokyo_metro",
+            service_date=tuesday, day_type=Day("weekday", tuesday),
+        )
+        assert reverse["times"] == []
+    
+    
 
-def test_operator_and_station_line_mismatches_fail():
-    service_date = date(2026, 11, 30)
-    for operator, destination in (("toei_subway", M_C), ("tokyo_metro", C)):
-        with pytest.raises(HTTPException) as error:
+    def test_metro_expired_feed_does_not_return_a_different_day(self):
+        service_date = date(2027, 3, 13)
+        with self.assertRaises(HTTPException) as error:
             build_train_timetable(
-                _metro_manager(), station_id=M_A,
-                destination_id=destination, route_id="tokyo_metro:1",
-                operator_id=operator, service_date=service_date,
-                day_type=Day("weekday", service_date),
+                _metro_manager(), station_id=M_A, destination_id=M_C,
+                route_id="tokyo_metro:1", operator_id="tokyo_metro",
+                service_date=service_date, day_type=Day("saturday", service_date),
             )
-        assert error.value.status_code == 400
+        assert error.exception.status_code == 400
+        assert error.exception.detail["code"] == "train_timetable_date_out_of_range"
+    
+    
+
+    def test_operator_and_station_line_mismatches_fail(self):
+        service_date = date(2026, 11, 30)
+        for operator, destination in (("toei_subway", M_C), ("tokyo_metro", C)):
+            with self.assertRaises(HTTPException) as error:
+                build_train_timetable(
+                    _metro_manager(), station_id=M_A,
+                    destination_id=destination, route_id="tokyo_metro:1",
+                    operator_id=operator, service_date=service_date,
+                    day_type=Day("weekday", service_date),
+                )
+            assert error.exception.status_code == 400
+    
