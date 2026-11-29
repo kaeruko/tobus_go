@@ -249,7 +249,7 @@ class _LiveVehiclePositionRow extends StatelessWidget {
                   shape: BoxShape.circle,
                   color: CupertinoColors.activeBlue.resolveFrom(context),
                   border: Border.all(
-                    color: CupertinoColors.white.resolveFrom(context),
+                    color: CupertinoColors.white,
                     width: 2,
                   ),
                 ),
