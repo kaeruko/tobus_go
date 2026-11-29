@@ -137,7 +137,7 @@ class _TrainTimetableViewState extends State<TrainTimetableView> {
             builder: (context, snapshot) {
               if (snapshot.hasError) {
                 return Center(
-                  child: SelectableText(snapshot.error.toString()),
+                  child: Text(snapshot.error.toString()),
                 );
               }
               if (!snapshot.hasData) {
