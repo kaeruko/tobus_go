@@ -38,29 +38,8 @@ class _RouteReplanPreviewButtonState
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final request = ref.watch(currentRouteReplanRequestProvider);
-    final blockedReason = ref.watch(routeReplanBlockedReasonProvider);
     if (request == null) {
-      if (blockedReason == null && !widget.allowGroupLeaderApply) {
-        return const SizedBox.shrink();
-      }
-      return Padding(
-        padding: const EdgeInsets.only(top: 10),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            OutlinedButton.icon(
-              onPressed: null,
-              icon: const Icon(Icons.alt_route),
-              label: Text(l10n.replanReviewAction),
-            ),
-            if (widget.allowGroupLeaderApply)
-              Text(
-                l10n.replanBlocked,
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-          ],
-        ),
-      );
+      return const SizedBox.shrink();
     }
 
     return Padding(
