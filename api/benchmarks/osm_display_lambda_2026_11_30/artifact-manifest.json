@@ -1,0 +1,40 @@
+{
+  "schema": "osm_display_artifact_manifest/v1",
+  "artifact": {
+    "filename": "network.json.gz",
+    "bytes": 44651691,
+    "sha256": "747819f74d8742201fb3b3e34ed6f53b5deac547b98baaf618e47d647ba3780d",
+    "format": "display_walk_geometry/v1",
+    "deployment_path": "/opt/osm-display/747819f74d8742201fb3b3e34ed6f53b5deac547b98baaf618e47d647ba3780d/network.json.gz"
+  },
+  "source": {
+    "source_url": "https://download.geofabrik.de/asia/japan/kanto-261124.osm.pbf",
+    "source_date": "2026-11-24",
+    "sha256": "951b10f04f0405e9d8aa3148902716b2c066523c718fce1f970ea996ec59c4e4",
+    "bounds": [
+      139.158922,
+      35.559078,
+      139.983445,
+      35.859711
+    ]
+  },
+  "license": {
+    "spdx": "ODbL-1.0",
+    "attribution": "© OpenStreetMap contributors",
+    "attribution_url": "https://www.openstreetmap.org/copyright",
+    "license_url": "https://opendatacommons.org/licenses/odbl/1-0/",
+    "derivative_database": true,
+    "public_distribution_url": null,
+    "public_distribution_ready": false
+  },
+  "builder": {
+    "python": "3.12.10",
+    "osmium": "4.3.2",
+    "git_revision": "221baeca272a46199db1fc26628196e5710db955",
+    "validated_revision": "68c80b8b832569cc40b204b436e6868c074dc07b",
+    "command": "api/build_display_walk_network.py --config <pinned-config> --output <new-artifact>",
+    "compiler_sha256": "1e9b38ef40ec7704a5b0ab725ed4a185c46a2cae4102822c99904aebae4d2b0e"
+  },
+  "contains_transit_graph": false,
+  "public_release_gate": "Set ODbL distribution URL, retain notices, validate SHA and schema before serving"
+}
