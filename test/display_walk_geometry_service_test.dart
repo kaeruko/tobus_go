@@ -98,13 +98,49 @@ void main() {
     },
   );
 
-  test('timeout completes without waiting for a stalled server', () async {
-    ApiClient.httpClient = MockClient((_) => Completer<http.Response>().future);
-    expect(
-      (await DisplayWalkGeometryService().get(a, b)).status,
-      'unavailable',
-    );
-  }, timeout: const Timeout(Duration(seconds: 6)));
+  testWidgets('a walking response after five seconds is still accepted', (
+    tester,
+  ) async {
+    final pending = Completer<http.Response>();
+    ApiClient.httpClient = MockClient((_) => pending.future);
+    DisplayWalkLine? result;
+    final request = DisplayWalkGeometryService().get(a, b).then((line) {
+      result = line;
+    });
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 5));
+    expect(result, isNull);
+
+    pending.complete(available());
+    await tester.pump();
+    await request;
+    expect(result?.available, isTrue);
+    expect(result?.points, hasLength(3));
+  });
+
+  testWidgets('a stalled walking request times out at ten seconds', (
+    tester,
+  ) async {
+    final pending = Completer<http.Response>();
+    ApiClient.httpClient = MockClient((_) => pending.future);
+    DisplayWalkLine? result;
+    final request = DisplayWalkGeometryService().get(a, b).then((line) {
+      result = line;
+    });
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 9));
+    expect(result, isNull);
+
+    await tester.pump(const Duration(seconds: 1));
+    expect(result?.status, 'unavailable');
+    expect(result?.points, isNull);
+    await request;
+
+    // A late reply must not replace the already completed result.
+    pending.complete(available());
+    await tester.pump();
+    expect(result?.status, 'unavailable');
+  });
 
   test(
     'connected walk edges retain every confirmed intermediate vertex',

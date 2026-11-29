@@ -64,7 +64,8 @@ class DisplayWalkGeometryService {
             'end_lat': '${end.latitude}',
             'end_lon': '${end.longitude}',
           },
-          timeout: const Duration(seconds: 4),
+          // Allow the display-only request to survive a cold Lambda start.
+          timeout: const Duration(seconds: 10),
           expectedErrorStatuses: {503},
         );
         final status = json['status'];
