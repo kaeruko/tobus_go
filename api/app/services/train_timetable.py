@@ -113,6 +113,26 @@ def build_train_timetable(
                 "train_timetable_date_out_of_range",
                 f"Tokyo Metro feed covers {start} through {end}",
             )
+        # A wrong route ID must not masquerade as an empty timetable.
+        # Check all service profiles, not only the active date's trips:
+        # a valid route may legitimately have no service on this date.
+        route_lines = {
+            _railway_id(record.get("origin_id"))
+            for rows in by_service.values()
+            for record in rows
+            if record.get("route_id") == route_id
+        }
+        if not route_lines:
+            raise _invalid(
+                "train_timetable_route_unknown",
+                f"Tokyo Metro route is absent from loaded GTFS: {route_id}",
+            )
+        if route_lines != {line_id}:
+            raise _invalid(
+                "train_timetable_route_line_mismatch",
+                f"Tokyo Metro route {route_id} does not belong to {line_id}: "
+                f"{sorted(route_lines, key=str)}",
+            )
         records = (
             (record.get("origin_id"), record)
             for service, rows in by_service.items()
