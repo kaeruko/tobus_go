@@ -413,6 +413,7 @@ void main() {
     final geometry = [
       RouteMapSegment(
         kind: 'walk',
+        source: 'openstreetmap',
         points: const [LatLng(35.0, 139.0), LatLng(35.001, 139.0)],
       ),
       RouteMapSegment(
@@ -457,12 +458,13 @@ void main() {
     ).patterns, isEmpty);
   });
 
-  testWidgets('legacy map still draws one solid polyline', (tester) async {
+  testWidgets('legacy map explicitly labels its dashed schematic', (tester) async {
     await showMap(tester);
     final map = tester.widget<GoogleMap>(find.byType(GoogleMap));
     expect(map.polylines, hasLength(1));
     expect(map.polylines.single.polylineId.value, 'route');
-    expect(map.polylines.single.patterns, isEmpty);
+    expect(map.polylines.single.patterns, isNotEmpty);
+    expect(find.text('経路概略（徒歩経路未取得）'), findsOneWidget);
   });
 
   testWidgets('explicit empty route geometry cannot silently use old line',

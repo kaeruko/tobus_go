@@ -51,6 +51,7 @@ def create_app(mode: str) -> FastAPI:
     city = _configured_backend_city()
 
     if city == "tokyo":
+        from .display_walk_routes import register_display_walk_routes
         from .explore_content_routes import register_explore_content_routes
         from .routes import register_routes
         from .tokyo_runtime_fast import setup_on_startup
@@ -58,6 +59,7 @@ def create_app(mode: str) -> FastAPI:
 
         startup: StartupHandler = setup_on_startup
         route_registrars = (
+            register_display_walk_routes,
             register_routes,
             register_train_routes,
             register_explore_content_routes,

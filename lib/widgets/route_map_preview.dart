@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:convert';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
@@ -8,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../l10n/app_localizations.dart';
 import '../models/route_map_segment.dart';
+import '../services/display_walk_geometry_service.dart';
 import '../utils/stop_map_utils.dart';
 
 class RouteMapPreview extends StatefulWidget {
@@ -48,16 +50,80 @@ class _RouteMapPreviewState extends State<RouteMapPreview> {
   CameraPosition? _cameraPosition;
   bool _openingMaps = false;
   late final ValueNotifier<RouteMapPreview> _expandedSource;
+  int _walkGeneration = 0;
+  final _walkLines = <int, DisplayWalkLine>{};
+
+  String _geometryKey(RouteMapPreview preview) => jsonEncode(
+    preview.routeGeometry?.map((segment) => segment.toJson()).toList(),
+  );
+
+  void _scheduleWalkGeometry() {
+    final generation = ++_walkGeneration;
+    _walkLines.clear();
+    final geometry = widget.routeGeometry;
+    if (geometry == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || generation != _walkGeneration) return;
+      for (var i = 0; i < geometry.length; i++) {
+        final segment = geometry[i];
+        if (segment.kind == 'walk' && segment.source != 'openstreetmap') {
+          _fetchWalk(i, segment, generation);
+        }
+      }
+    });
+  }
+
+  Future<void> _fetchWalk(
+    int index,
+    RouteMapSegment segment,
+    int generation,
+  ) async {
+    DisplayWalkLine line;
+    try {
+      line = await DisplayWalkGeometryService.shared.get(
+        segment.points.first,
+        segment.points.last,
+      );
+    } catch (_) {
+      line = const DisplayWalkLine('unavailable');
+    }
+    if (!mounted || generation != _walkGeneration) return;
+    setState(() {
+      _walkLines[index] = line;
+    });
+  }
+
+  List<RouteMapSegment>? get _displayGeometry =>
+      widget.routeGeometry?.asMap().entries.expand((entry) {
+        final segment = entry.value;
+        if (segment.kind != 'walk' || segment.source == 'openstreetmap') {
+          return [segment];
+        }
+        final line = _walkLines[entry.key];
+        return line?.available == true
+            ? [
+                RouteMapSegment(
+                  kind: 'walk',
+                  source: 'openstreetmap',
+                  points: line!.points!,
+                ),
+              ]
+            : <RouteMapSegment>[];
+      }).toList();
 
   @override
   void initState() {
     super.initState();
     _expandedSource = ValueNotifier(widget);
+    _scheduleWalkGeometry();
   }
 
   @override
   void didUpdateWidget(covariant RouteMapPreview oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (_geometryKey(oldWidget) != _geometryKey(widget)) {
+      _scheduleWalkGeometry();
+    }
     // Keep route geometry and live vehicle positions current while expanded.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _expandedSource.value = widget;
@@ -78,18 +144,20 @@ class _RouteMapPreviewState extends State<RouteMapPreview> {
     );
   }
 
-  Future<void> _openGoogleMapsCoordinate(LatLng point) =>
-      _openGoogleMapsUri(buildGoogleMapsCoordinateUri(
-        latitude: point.latitude,
-        longitude: point.longitude,
-      ));
+  Future<void> _openGoogleMapsCoordinate(LatLng point) => _openGoogleMapsUri(
+    buildGoogleMapsCoordinateUri(
+      latitude: point.latitude,
+      longitude: point.longitude,
+    ),
+  );
 
-  Future<void> _openGoogleMapsView(CameraPosition camera) =>
-      _openGoogleMapsUri(buildGoogleMapsMapViewUri(
-        latitude: camera.target.latitude,
-        longitude: camera.target.longitude,
-        zoom: camera.zoom.round(),
-      ));
+  Future<void> _openGoogleMapsView(CameraPosition camera) => _openGoogleMapsUri(
+    buildGoogleMapsMapViewUri(
+      latitude: camera.target.latitude,
+      longitude: camera.target.longitude,
+      zoom: camera.zoom.round(),
+    ),
+  );
 
   Future<void> _openGoogleMapsUri(Uri uri) async {
     if (_openingMaps) return;
@@ -171,21 +239,22 @@ class _RouteMapPreviewState extends State<RouteMapPreview> {
   }
 
   Set<Polyline> _routePolylines(List<LatLng> points) {
-    final geometry = widget.routeGeometry;
+    final geometry = _displayGeometry;
     if (geometry == null) {
-      // Other-city and pre-segmented API responses keep their existing map.
+      // Without typed legs this is a schematic, never a verified walk.
       return points.length >= 2
           ? {
               Polyline(
                 polylineId: const PolylineId('route'),
                 points: points,
-                color: CupertinoColors.activeBlue,
+                color: CupertinoColors.secondaryLabel,
                 width: 5,
+                patterns: [PatternItem.dash(4), PatternItem.gap(8)],
               ),
             }
           : const {};
     }
-    if (geometry.isEmpty && points.length >= 2) {
+    if (widget.routeGeometry!.isEmpty && points.length >= 2) {
       throw StateError('Provided route_geometry cannot be empty for a route');
     }
     return {
@@ -225,8 +294,10 @@ class _RouteMapPreviewState extends State<RouteMapPreview> {
       );
     }
 
-    final osmWalks = widget.routeGeometry
-            ?.where((segment) => segment.source == 'openstreetmap') ??
+    final osmWalks =
+        _displayGeometry?.where(
+          (segment) => segment.source == 'openstreetmap',
+        ) ??
         const <RouteMapSegment>[];
     final cameraPoints = <LatLng>[
       ...points,
@@ -308,17 +379,59 @@ class _RouteMapPreviewState extends State<RouteMapPreview> {
                   ),
               },
             ),
+            if (widget.routeGeometry == null ||
+                widget.routeGeometry!.any((segment) => segment.kind == 'walk'))
+              Positioned(
+                bottom: 56,
+                left: 8,
+                right: 8,
+                child: Container(
+                  key: const ValueKey('walk-geometry-status'),
+                  color: CupertinoColors.systemBackground.resolveFrom(context),
+                  padding: const EdgeInsets.all(6),
+                  child: Text(
+                    widget.routeGeometry == null
+                        ? l10n.walkGeometrySchematic
+                        : widget.routeGeometry!.asMap().entries.any(
+                            (entry) =>
+                                entry.value.kind == 'walk' &&
+                                entry.value.source != 'openstreetmap' &&
+                                !_walkLines.containsKey(entry.key),
+                          )
+                        ? l10n.walkGeometryLoading
+                        : widget.routeGeometry!.asMap().entries.any(
+                            (entry) =>
+                                entry.value.kind == 'walk' &&
+                                entry.value.source != 'openstreetmap' &&
+                                _walkLines[entry.key]?.available != true,
+                          )
+                        ? l10n.walkGeometryUnavailable
+                        : l10n.walkGeometrySurfaceOnly,
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
+              ),
             if (osmWalks.isNotEmpty)
               Positioned(
                 bottom: 16,
                 right: 8,
                 child: CupertinoButton(
                   color: CupertinoColors.systemBackground.resolveFrom(context),
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
                   onPressed: () async {
-                    final uri = Uri.parse('https://www.openstreetmap.org/copyright');
-                    if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
-                      throw StateError('Could not open OpenStreetMap attribution: $uri');
+                    final uri = Uri.parse(
+                      'https://www.openstreetmap.org/copyright',
+                    );
+                    if (!await launchUrl(
+                      uri,
+                      mode: LaunchMode.externalApplication,
+                    )) {
+                      throw StateError(
+                        'Could not open OpenStreetMap attribution: $uri',
+                      );
                     }
                   },
                   child: Text(
@@ -339,7 +452,9 @@ class _RouteMapPreviewState extends State<RouteMapPreview> {
                   button: true,
                   child: CupertinoButton(
                     key: const ValueKey('route-map-expand'),
-                    color: CupertinoColors.systemBackground.resolveFrom(context),
+                    color: CupertinoColors.systemBackground.resolveFrom(
+                      context,
+                    ),
                     padding: const EdgeInsets.all(10),
                     onPressed: _expandMap,
                     child: const Icon(
@@ -402,23 +517,24 @@ class _ExpandedRouteMapPage extends StatelessWidget {
       ),
       child: SafeArea(
         child: LayoutBuilder(
-          builder: (context, constraints) => ValueListenableBuilder<RouteMapPreview>(
-            valueListenable: source,
-            builder: (context, preview, _) => RouteMapPreview(
-              key: const ValueKey('expanded-route-map'),
-              points: preview.points,
-              routeGeometry: preview.routeGeometry,
-              vehiclePosition: preview.vehiclePosition,
-              height: constraints.maxHeight,
-              margin: EdgeInsets.zero,
-              showOpenButton: false,
-              showExpandButton: false,
-              openExternalOnTap: false,
-              showUserLocation: preview.showUserLocation,
-              rotateGesturesEnabled: preview.rotateGesturesEnabled,
-              tiltGesturesEnabled: preview.tiltGesturesEnabled,
-            ),
-          ),
+          builder: (context, constraints) =>
+              ValueListenableBuilder<RouteMapPreview>(
+                valueListenable: source,
+                builder: (context, preview, _) => RouteMapPreview(
+                  key: const ValueKey('expanded-route-map'),
+                  points: preview.points,
+                  routeGeometry: preview.routeGeometry,
+                  vehiclePosition: preview.vehiclePosition,
+                  height: constraints.maxHeight,
+                  margin: EdgeInsets.zero,
+                  showOpenButton: false,
+                  showExpandButton: false,
+                  openExternalOnTap: false,
+                  showUserLocation: preview.showUserLocation,
+                  rotateGesturesEnabled: preview.rotateGesturesEnabled,
+                  tiltGesturesEnabled: preview.tiltGesturesEnabled,
+                ),
+              ),
         ),
       ),
     );

@@ -1723,5 +1723,9 @@
   "toeiSubwayMapAll": "전체 노선",
   "toeiSubwayMapFit": "전체 보기",
   "toeiSubwayMapSchematic": "역 번호 순서로 만든 독자적인 노선도입니다. 실제 지리적 위치나 소요 시간은 나타내지 않습니다. 확대하려면 핀치하세요.",
-  "toeiSubwayMapAttribution": "역 데이터: 도쿄도 교통국(CC BY). 노선도 제작: 도에이 GO."
+  "toeiSubwayMapAttribution": "역 데이터: 도쿄도 교통국(CC BY). 노선도 제작: 도에이 GO.",
+  "walkGeometryLoading": "도보 경로를 가져오는 중…",
+  "walkGeometryUnavailable": "도보 경로 미확인: 선을 표시하지 않습니다",
+  "walkGeometrySchematic": "경로 개요 (도보 경로 미확인)",
+  "walkGeometrySurfaceOnly": "지상 보행 경로 참고 표시입니다. 역 내부와 끝점 연결은 미확인입니다. 검색 거리와 시간은 유지됩니다."
 }

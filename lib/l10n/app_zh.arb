@@ -1707,5 +1707,9 @@
   "toeiSubwayMapAll": "全部线路",
   "toeiSubwayMapFit": "适合屏幕",
   "toeiSubwayMapSchematic": "按车站编号顺序绘制的原创示意图，不代表实际地理位置或乘车时间。可双指缩放。",
-  "toeiSubwayMapAttribution": "车站数据：东京都交通局（CC BY）。线路图制作：都营GO。"
+  "toeiSubwayMapAttribution": "车站数据：东京都交通局（CC BY）。线路图制作：都营GO。",
+  "walkGeometryLoading": "正在获取步行路径…",
+  "walkGeometryUnavailable": "步行路径未获取：不显示连线",
+  "walkGeometrySchematic": "路线示意（步行路径未获取）",
+  "walkGeometrySurfaceOnly": "仅供参考的地面步行线。站内与端点连接尚未确认。搜索距离和时间保持不变。"
 }

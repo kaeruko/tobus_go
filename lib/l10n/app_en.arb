@@ -1707,5 +1707,9 @@
   "toeiSubwayMapAll": "All lines",
   "toeiSubwayMapFit": "Fit to screen",
   "toeiSubwayMapSchematic": "Original schematic in station-number order, not a geographic map or travel-time guide. Pinch to zoom.",
-  "toeiSubwayMapAttribution": "Station data: Tokyo Metropolitan Bureau of Transportation (CC BY). Diagram: Toei GO."
+  "toeiSubwayMapAttribution": "Station data: Tokyo Metropolitan Bureau of Transportation (CC BY). Diagram: Toei GO.",
+  "walkGeometryLoading": "Loading walking geometry…",
+  "walkGeometryUnavailable": "Walking geometry unavailable; line not shown",
+  "walkGeometrySchematic": "Schematic route (walking geometry unavailable)",
+  "walkGeometrySurfaceOnly": "Surface path illustration. Station interiors and endpoint connections are unverified. Search distance and time are unchanged."
 }

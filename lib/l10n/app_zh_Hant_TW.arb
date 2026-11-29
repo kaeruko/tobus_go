@@ -1723,5 +1723,9 @@
   "toeiSubwayMapAll": "全部路線",
   "toeiSubwayMapFit": "符合螢幕大小",
   "toeiSubwayMapSchematic": "依車站編號順序繪製的原創示意圖，不代表實際地理位置或搭乘時間。可雙指縮放。",
-  "toeiSubwayMapAttribution": "車站資料：東京都交通局（CC BY）。路線圖製作：都營GO。"
+  "toeiSubwayMapAttribution": "車站資料：東京都交通局（CC BY）。路線圖製作：都營GO。",
+  "walkGeometryLoading": "正在取得步行路徑…",
+  "walkGeometryUnavailable": "步行路徑未取得：不顯示連線",
+  "walkGeometrySchematic": "路線示意（步行路徑未取得）",
+  "walkGeometrySurfaceOnly": "僅供參考的地面步行線。站內與端點連接尚未確認。搜尋距離和時間維持不變。"
 }

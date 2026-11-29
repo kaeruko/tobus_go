@@ -1707,5 +1707,9 @@
   "toeiSubwayMapAll": "全路線",
   "toeiSubwayMapFit": "全体を表示",
   "toeiSubwayMapSchematic": "駅番号順の独自路線図です。実際の地理的位置や所要時間は表しません。ピンチ操作で拡大できます。",
-  "toeiSubwayMapAttribution": "駅データ：東京都交通局「都営地下鉄駅基本情報」（CC BY）。構成・作図：都営GO。"
+  "toeiSubwayMapAttribution": "駅データ：東京都交通局「都営地下鉄駅基本情報」（CC BY）。構成・作図：都営GO。",
+  "walkGeometryLoading": "徒歩経路を取得中…",
+  "walkGeometryUnavailable": "徒歩経路未取得：線は表示していません",
+  "walkGeometrySchematic": "経路概略（徒歩経路未取得）",
+  "walkGeometrySurfaceOnly": "地上徒歩線の参考表示。駅構内・端点との接続は未確認。距離・時間は検索結果のままです。"
 }
