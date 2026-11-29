@@ -167,6 +167,76 @@ class TrainTimetableTest(unittest.TestCase):
     
     
 
+    def test_same_minute_trains_preserve_independent_run_identities(self):
+        weekday = "odpt.Calendar:Toei.Weekday"
+        source = {
+            A: [
+                toe_row("one", 0, B, 600, 603, weekday),
+                toe_row("two", 0, B, 600, 604, weekday),
+            ],
+            B: [
+                toe_row("one", 1, C, 605, 611, weekday),
+                toe_row("two", 1, C, 606, 612, weekday),
+            ],
+        }
+        manager = SimpleNamespace(
+            train_patterns_weekday=source,
+            train_patterns_weekend={A: [], B: []},
+        )
+        day = date(2026, 11, 30)
+        result = build_train_timetable(
+            manager, station_id=A, destination_id=C, route_id="050",
+            operator_id="toei_subway", service_date=day,
+            day_type=Day("weekday", day),
+        )
+        assert result["times"] == ["10:00", "10:00"]
+        assert result["departures"] == [
+            {"time": "10:00", "run_key": "one", "stop_sequence": 0},
+            {"time": "10:00", "run_key": "two", "stop_sequence": 0},
+        ]
+
+    def test_wrong_metro_route_id_is_not_an_empty_timetable(self):
+        day = date(2026, 12, 1)
+        for route_id, expected_code in (
+            ("tokyo_metro:missing", "train_timetable_route_unknown"),
+            ("tokyo_metro:2", "train_timetable_route_line_mismatch"),
+        ):
+            with self.subTest(route_id=route_id):
+                with self.assertRaises(HTTPException) as error:
+                    build_train_timetable(
+                        _metro_manager(),
+                        station_id=M_A,
+                        destination_id=M_C,
+                        route_id=route_id,
+                        operator_id="tokyo_metro",
+                        service_date=day,
+                        day_type=Day("weekday", day),
+                    )
+                assert error.exception.status_code == 400
+                assert error.exception.detail["code"] == expected_code
+
+    def test_ambiguous_train_occurrence_fails_instead_of_merging(self):
+        weekday = "odpt.Calendar:Toei.Weekday"
+        manager = SimpleNamespace(
+            train_patterns_weekday={
+                A: [toe_row("collision", 0, B, 610, 612, weekday),
+                    toe_row("collision", 0, B, 611, 613, weekday)],
+                B: [toe_row("collision", 1, C, 615, 620, weekday)],
+            },
+            train_patterns_weekend={},
+        )
+        day = date(2026, 11, 30)
+        with self.assertRaisesRegex(ValueError, "Duplicate rail occurrence"):
+            build_train_timetable(
+                manager,
+                station_id=A,
+                destination_id=C,
+                route_id="050",
+                operator_id="toei_subway",
+                service_date=day,
+                day_type=Day("weekday", day),
+            )
+
     def test_operator_and_station_line_mismatches_fail(self):
         service_date = date(2026, 11, 30)
         for operator, destination in (("toei_subway", M_C), ("tokyo_metro", C)):
