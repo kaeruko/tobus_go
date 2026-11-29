@@ -33,6 +33,7 @@ void main() {
       map.lines.expand((line) => line.stations).length,
       106,
     );
+    expect(map.lines[0].hexColor, '#E8524E');
     expect(map.lines[0].stations.first.id, 'A01');
     expect(map.lines[0].stations.first.name, '西馬込');
     expect(map.lines[0].stations.last.name, '押上');

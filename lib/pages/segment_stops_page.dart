@@ -9,6 +9,7 @@ import '../providers/member_mode_provider.dart';
 import '../providers/member_nav_progress_provider.dart';
 import '../l10n/transit_name_localizations.dart';
 import '../models/route_models.dart';
+import '../models/toei_subway_line_colors.dart';
 import '../utils/stop_map_utils.dart';
 import '../widgets/route_map_preview.dart';
 import '../widgets/timetable_view.dart';
@@ -384,6 +385,8 @@ class _StopRow extends StatelessWidget {
     final isAlightingStop =
         stop.isDestination || (!hasFullTripStops && isLast);
     final isEndpoint = isBoardingStop || isAlightingStop;
+    final lineColor = ToeiSubwayLineColors.forStep(segment) ??
+        CupertinoColors.activeGreen.resolveFrom(context);
     final isOutsideRide = hasFullTripStops && !stop.isInRideRange;
     final railDestination = segment.stops.isEmpty ? null : segment.stops.last;
     final hasRailTimetable =
@@ -419,7 +422,9 @@ class _StopRow extends StatelessWidget {
                     child: SizedBox(
                       width: 2,
                       child: ColoredBox(
-                        color: CupertinoColors.systemGrey4.resolveFrom(context),
+                        color: isOutsideRide
+                            ? CupertinoColors.systemGrey4.resolveFrom(context)
+                            : lineColor,
                       ),
                     ),
                   ),
@@ -430,7 +435,9 @@ class _StopRow extends StatelessWidget {
                     child: SizedBox(
                       width: 2,
                       child: ColoredBox(
-                        color: CupertinoColors.systemGrey4.resolveFrom(context),
+                        color: isOutsideRide
+                            ? CupertinoColors.systemGrey4.resolveFrom(context)
+                            : lineColor,
                       ),
                     ),
                   ),
@@ -444,11 +451,11 @@ class _StopRow extends StatelessWidget {
                       border: Border.all(
                         color: isOutsideRide
                             ? CupertinoColors.systemGrey3.resolveFrom(context)
-                            : CupertinoColors.activeGreen.resolveFrom(context),
+                            : lineColor,
                         width: 2,
                       ),
                       color: isEndpoint || passed
-                          ? CupertinoColors.activeGreen.resolveFrom(context)
+                          ? lineColor
                           : CupertinoColors.systemBackground.resolveFrom(context),
                     ),
                     child: passed
@@ -533,8 +540,8 @@ class _StopRow extends StatelessWidget {
                             if (next)
                               Text(
                                 l10n.rideNextStop,
-                                style: const TextStyle(
-                                  color: CupertinoColors.activeGreen,
+                                style: TextStyle(
+                                  color: lineColor,
                                   fontSize: 12,
                                   fontWeight: FontWeight.w600,
                                 ),
