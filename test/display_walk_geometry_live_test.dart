@@ -248,6 +248,53 @@ void main() {
     ).writeAsStringSync(jsonEncode(evidence));
   }, skip: !live);
 
+  testWidgets('merged walking map follows each fixed intermediate vertex', (
+    tester,
+  ) async {
+    const points = [
+      LatLng(35.61, 139.11),
+      LatLng(35.62, 139.12),
+      LatLng(35.63, 139.13),
+    ];
+    final requested = <List<LatLng>>[];
+    ApiClient.httpClient = MockClient((request) async {
+      final q = request.url.queryParameters;
+      final a = LatLng(
+        double.parse(q['start_lat']!),
+        double.parse(q['start_lon']!),
+      );
+      final b = LatLng(
+        double.parse(q['end_lat']!),
+        double.parse(q['end_lon']!),
+      );
+      requested.add([a, b]);
+      return http.Response(
+        jsonEncode({
+          'status': 'available',
+          'source': 'openstreetmap',
+          'points': [
+            [a.latitude, a.longitude],
+            [b.latitude, b.longitude],
+          ],
+        }),
+        200,
+      );
+    });
+    final segment = RouteMapSegment(kind: 'walk', points: points);
+    final original = jsonEncode(segment.toJson());
+    await mount(tester, 'merged-walk', [segment]);
+    await tester.pumpAndSettle();
+    expect(requested, [
+      [points[0], points[1]],
+      [points[1], points[2]],
+    ]);
+    expect(
+      tester.widget<GoogleMap>(find.byType(GoogleMap)).polylines.single.points,
+      points,
+    );
+    expect(jsonEncode(segment.toJson()), original);
+  });
+
   testWidgets('HTTP failure leaves rides visible and never draws the walk', (
     tester,
   ) async {

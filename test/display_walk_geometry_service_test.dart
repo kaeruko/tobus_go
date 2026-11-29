@@ -105,4 +105,75 @@ void main() {
       'unavailable',
     );
   }, timeout: const Timeout(Duration(seconds: 6)));
+
+  test(
+    'connected walk edges retain every confirmed intermediate vertex',
+    () async {
+      const via = LatLng(35.002, 139.003);
+      final requests = <List<double>>[];
+      ApiClient.httpClient = MockClient((request) async {
+        final q = request.url.queryParameters;
+        final start = [
+          double.parse(q['start_lat']!),
+          double.parse(q['start_lon']!),
+        ];
+        final end = [double.parse(q['end_lat']!), double.parse(q['end_lon']!)];
+        requests.add([...start, ...end]);
+        return http.Response(
+          jsonEncode({
+            'status': 'available',
+            'source': 'openstreetmap',
+            'points': [start, end],
+          }),
+          200,
+        );
+      });
+      final service = DisplayWalkGeometryService();
+      final line = await service.getThrough([a, via, b]);
+      expect(line.points, [a, via, b]);
+      expect(requests, [
+        [35, 139, 35.002, 139.003],
+        [35.002, 139.003, 35.001, 139.001],
+      ]);
+      await service.getThrough([a, via, b]);
+      expect(requests, hasLength(2));
+    },
+  );
+
+  test(
+    'failed or mismatched middle leg cannot be bypassed or joined by a straight line',
+    () async {
+      const via = LatLng(35.002, 139.003);
+      for (final failure in [true, false]) {
+        ApiClient.httpClient = MockClient((request) async {
+          final q = request.url.queryParameters;
+          final start = [
+            double.parse(q['start_lat']!),
+            double.parse(q['start_lon']!),
+          ];
+          final end = [
+            double.parse(q['end_lat']!),
+            double.parse(q['end_lon']!),
+          ];
+          if (start[0] == via.latitude) {
+            if (failure) {
+              return http.Response('{"status":"no_walkable_connection"}', 200);
+            }
+            start[0] += 0.00001;
+          }
+          return http.Response(
+            jsonEncode({
+              'status': 'available',
+              'source': 'openstreetmap',
+              'points': [start, end],
+            }),
+            200,
+          );
+        });
+        final line = await DisplayWalkGeometryService().getThrough([a, via, b]);
+        expect(line.available, isFalse);
+        expect(line.points, isNull);
+      }
+    },
+  );
 }

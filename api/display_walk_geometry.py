@@ -9,7 +9,7 @@ import math
 from functools import lru_cache
 from pathlib import Path
 
-from tokyo_osm_walk import CREDIT, CREDIT_URL, inside, routes, snap, unpack_tile
+from tokyo_osm_walk import CREDIT, CREDIT_URL, inside, routes, snap
 
 SCHEMA = 'display_walk_geometry/v1'
 MAX_DISPLAY_METERS = 1500
@@ -33,8 +33,9 @@ def load_network(path, expected_sha256):
     if data['schema'] != SCHEMA or len(data['bounds']) != 4:
         raise ValueError('Invalid display geometry artifact')
     tiles = {(y, x): base64.b64decode(v, validate=True) for y, x, v in data['tiles']}
-    for payload in tiles.values():
-        unpack_tile(payload)
+    # The exact artifact SHA is checked above. Decode pedestrian records lazily
+    # through the existing bounded tile cache; expanding every service-area tile
+    # here delays the first display request without helping that request.
     return dict(bounds=data['bounds'], source=data['source'], tiles=tiles)
 
 

@@ -20,6 +20,25 @@ class DisplayWalkGeometryService {
   final _cache = <String, (DateTime, DisplayWalkLine)>{};
   final _inflight = <String, Future<DisplayWalkLine>>{};
 
+  /// Each original vertex is a constraint, not a hint for a start/end shortcut.
+  Future<DisplayWalkLine> getThrough(List<LatLng> points) async {
+    if (points.length < 2) return const DisplayWalkLine('unavailable');
+    final legs = await Future.wait([
+      for (var i = 0; i + 1 < points.length; i++) get(points[i], points[i + 1]),
+    ]);
+    final joined = <LatLng>[];
+    for (final leg in legs) {
+      if (!leg.available) return DisplayWalkLine(leg.status);
+      final line = leg.points!;
+      // Do not invent a connector across different projections/map versions.
+      if (joined.isNotEmpty && joined.last != line.first) {
+        return const DisplayWalkLine('unavailable');
+      }
+      joined.addAll(joined.isEmpty ? line : line.skip(1));
+    }
+    return DisplayWalkLine('available', List.unmodifiable(joined));
+  }
+
   Future<DisplayWalkLine> get(LatLng start, LatLng end) async {
     final key = jsonEncode([
       kApiBase,

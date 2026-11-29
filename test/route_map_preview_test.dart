@@ -458,13 +458,14 @@ void main() {
     ).patterns, isEmpty);
   });
 
-  testWidgets('legacy map explicitly labels its dashed schematic', (tester) async {
+  testWidgets('untyped ride maps keep the legacy blue solid line', (tester) async {
     await showMap(tester);
     final map = tester.widget<GoogleMap>(find.byType(GoogleMap));
     expect(map.polylines, hasLength(1));
     expect(map.polylines.single.polylineId.value, 'route');
-    expect(map.polylines.single.patterns, isNotEmpty);
-    expect(find.text('経路概略（徒歩経路未取得）'), findsOneWidget);
+    expect(map.polylines.single.patterns, isEmpty);
+    expect(map.polylines.single.color, CupertinoColors.activeBlue);
+    expect(find.byKey(const ValueKey('walk-geometry-status')), findsNothing);
   });
 
   testWidgets('explicit empty route geometry cannot silently use old line',

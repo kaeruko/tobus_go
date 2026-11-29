@@ -117,6 +117,25 @@ class DisplayGeometryTest(unittest.TestCase):
             self.assertEqual(response.json(), {'status': 'unavailable'})
         self.assertEqual(client.get('/display/walk-geometry', params=dict(params, start_lat='nan')).status_code, 422)
 
+    def test_loading_verified_artifact_does_not_expand_unrequested_tiles(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'network.json.gz'
+            digest = write_network(fixture(), path)
+            with patch('tokyo_osm_walk.unpack_tile', side_effect=AssertionError('eager tile decoding')):
+                loaded = load_network(path, digest)
+            self.assertEqual(loaded['tiles'], fixture()['tiles'])
+
+    def test_corrupt_requested_tile_is_unavailable_not_a_straight_line(self):
+        net = fixture()
+        net['tiles'] = {key: b'corrupt compressed tile' for key in net['tiles']}
+        app = FastAPI(); register_display_walk_routes(app)
+        with patch.dict(os.environ, {'OSM_DISPLAY_NETWORK_PATH': 'fixture', 'OSM_DISPLAY_NETWORK_SHA256': 'fixture'}), \
+                patch('app.display_walk_routes.configured_service', return_value=DisplayWalkGeometry(net)):
+            response = TestClient(app).get('/display/walk-geometry', params=dict(
+                start_lat=35, start_lon=139, end_lat=35.001, end_lon=139.001))
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json(), {'status': 'unavailable'})
+
     def test_geometry_does_not_lock_route_search_or_change_api_payload(self):
         app = FastAPI(); app.state.loading_status = 'ready'; app.state.route_engine = _RecordingEngine()
         register_route_endpoint(app, warmup_message='starting')

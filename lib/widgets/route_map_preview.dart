@@ -80,10 +80,7 @@ class _RouteMapPreviewState extends State<RouteMapPreview> {
   ) async {
     DisplayWalkLine line;
     try {
-      line = await DisplayWalkGeometryService.shared.get(
-        segment.points.first,
-        segment.points.last,
-      );
+      line = await DisplayWalkGeometryService.shared.getThrough(segment.points);
     } catch (_) {
       line = const DisplayWalkLine('unavailable');
     }
@@ -241,15 +238,15 @@ class _RouteMapPreviewState extends State<RouteMapPreview> {
   Set<Polyline> _routePolylines(List<LatLng> points) {
     final geometry = _displayGeometry;
     if (geometry == null) {
-      // Without typed legs this is a schematic, never a verified walk.
+      // Untyped callers include ride-only stop maps. Preserve their legacy line;
+      // only explicitly typed walking legs participate in geometry enrichment.
       return points.length >= 2
           ? {
               Polyline(
                 polylineId: const PolylineId('route'),
                 points: points,
-                color: CupertinoColors.secondaryLabel,
+                color: CupertinoColors.activeBlue,
                 width: 5,
-                patterns: [PatternItem.dash(4), PatternItem.gap(8)],
               ),
             }
           : const {};
@@ -379,8 +376,10 @@ class _RouteMapPreviewState extends State<RouteMapPreview> {
                   ),
               },
             ),
-            if (widget.routeGeometry == null ||
-                widget.routeGeometry!.any((segment) => segment.kind == 'walk'))
+            if (widget.routeGeometry?.any(
+                  (segment) => segment.kind == 'walk',
+                ) ==
+                true)
               Positioned(
                 bottom: 56,
                 left: 8,
