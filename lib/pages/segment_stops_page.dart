@@ -8,6 +8,7 @@ import '../models/route_models.dart';
 import '../utils/stop_map_utils.dart';
 import '../widgets/route_map_preview.dart';
 import '../widgets/timetable_view.dart';
+import '../widgets/train_timetable_view.dart';
 
 class SegmentStopsPage extends StatefulWidget {
   final StepSeg segment;
@@ -224,6 +225,14 @@ class _StopRow extends StatelessWidget {
         stop.isDestination || (!hasFullTripStops && isLast);
     final isEndpoint = isBoardingStop || isAlightingStop;
     final isOutsideRide = hasFullTripStops && !stop.isInRideRange;
+    final railDestination = segment.stops.isEmpty ? null : segment.stops.last;
+    final hasRailTimetable =
+        segment.kind == 'rail' &&
+        !isLast &&
+        !stop.isDestination &&
+        (stop.odptId?.isNotEmpty ?? false) &&
+        (railDestination?.odptId?.isNotEmpty ?? false) &&
+        (routeId?.isNotEmpty ?? false);
     final endpointTime = isBoardingStop
         ? segment.departureTime?.trim()
         : (isAlightingStop ? segment.arrivalTime?.trim() : null);
@@ -361,6 +370,26 @@ class _StopRow extends StatelessWidget {
                             vertical: 2,
                           ),
                           onPressed: () => _showStopTimetable(
+                            context,
+                            segment: segment,
+                            stop: stop,
+                            referenceTime: referenceTime,
+                          ),
+                          child: const Icon(
+                            CupertinoIcons.clock,
+                            size: 18,
+                            color: CupertinoColors.systemGrey,
+                          ),
+                        ),
+                      if (hasRailTimetable)
+                        CupertinoButton(
+                          key: ValueKey('train-timetable-${stop.stopId ?? stop.name}'),
+                          minSize: 30,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 5,
+                            vertical: 2,
+                          ),
+                          onPressed: () => _showRailTimetable(
                             context,
                             segment: segment,
                             stop: stop,
@@ -517,6 +546,94 @@ class _StopTimetableSheet extends StatelessWidget {
       ),
     );
   }
+}
+
+Future<void> _showRailTimetable(
+  BuildContext context, {
+  required StepSeg segment,
+  required StopPoint stop,
+  DateTime? referenceTime,
+}) {
+  final routeId = segment.routeId?.trim();
+  final stationId = stop.odptId?.trim();
+  final destination = segment.stops.isEmpty ? null : segment.stops.last;
+  final destinationId = destination?.odptId?.trim();
+  if (segment.kind != 'rail' ||
+      stop.isDestination ||
+      destination == null ||
+      identical(stop, destination) ||
+      routeId == null ||
+      routeId.isEmpty ||
+      stationId == null ||
+      stationId.isEmpty ||
+      destinationId == null ||
+      destinationId.isEmpty ||
+      stationId == destinationId) {
+    throw StateError(
+      'Cannot display a station-to-destination rail timetable: '
+      'stepId=${segment.stepId}, station=${stop.odptId}, '
+      'destination=${destination?.odptId}, routeId=${segment.routeId}',
+    );
+  }
+  final operatorId = segment.isTokyoMetroRail ? 'tokyo_metro' : 'toei_subway';
+  return showCupertinoModalPopup<void>(
+    context: context,
+    builder: (context) {
+      final locale = Localizations.localeOf(context);
+      final stationName = localizedStopName(locale, stop);
+      final destinationName = localizedStopName(locale, destination);
+      return CupertinoPopupSurface(
+        isSurfacePainted: true,
+        child: SafeArea(
+          top: false,
+          child: SizedBox(
+            height: MediaQuery.sizeOf(context).height * 0.78,
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '$stationName → $destinationName',
+                          style: const TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      CupertinoButton(
+                        padding: const EdgeInsets.all(8),
+                        onPressed: () => Navigator.of(context).pop(),
+                        child: const Icon(CupertinoIcons.xmark_circle_fill),
+                      ),
+                    ],
+                  ),
+                ),
+                Container(
+                  height: 0.5,
+                  color: CupertinoColors.separator.resolveFrom(context),
+                ),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+                    child: TrainTimetableView(
+                      stationId: stationId,
+                      destinationId: destinationId,
+                      routeId: routeId,
+                      operatorId: operatorId,
+                      referenceTime: referenceTime,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    },
+  );
 }
 
 Future<void> _showStopMap(BuildContext context, StopPoint stop) {
