@@ -1696,5 +1696,10 @@
   "routeSearchLimitMessage": "符合条件的路线太多，未能完成搜索。请调整出发地、目的地或出发日期和时间后重试。",
   "routeSearchErrorMessage": "搜索时出现问题。请检查网络连接，或稍后重试。",
   "routeSearchByTime": "按最短时间搜索",
-  "adPrivacyOptions": "广告隐私设置"
+  "adPrivacyOptions": "广告隐私设置",
+  "rideVehiclePosition": "车辆当前位置（乘车时仅供参考）",
+  "rideVehicleStopped": "正在此站停靠",
+  "rideVehicleMoving": "前往下一站",
+  "rideNextStop": "下一站",
+  "ridePositionNotConfirmed": "无法在站点列表中确认当前位置。请检查实时信息。"
 }

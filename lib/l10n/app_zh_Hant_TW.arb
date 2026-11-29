@@ -1712,5 +1712,10 @@
   "routeSearchLimitMessage": "符合條件的路線太多，未能完成搜尋。請調整出發地、目的地或出發日期與時間後重試。",
   "routeSearchErrorMessage": "搜尋時發生問題。請檢查網路連線，或稍後再試。",
   "routeSearchByTime": "以最短時間搜尋",
-  "adPrivacyOptions": "廣告隱私設定"
+  "adPrivacyOptions": "廣告隱私設定",
+  "rideVehiclePosition": "車輛目前位置（搭乘時僅供參考）",
+  "rideVehicleStopped": "目前停靠此站",
+  "rideVehicleMoving": "前往下一站",
+  "rideNextStop": "下一站",
+  "ridePositionNotConfirmed": "無法在站點清單中確認目前位置。請查看即時資訊。"
 }

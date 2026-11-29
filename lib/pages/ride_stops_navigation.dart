@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../logic/transfer_walk_details.dart';
 import '../models/group_models.dart';
@@ -46,6 +47,7 @@ void openScheduleEntryDetails({
       _openRideStepStops(
         context: context,
         step: target.step,
+        trip: trip,
         referenceTime: target.step.kind == 'bus'
             ? routeStepTimetableReferenceTime(target.candidate, target.step)
             : null,
@@ -111,7 +113,7 @@ void openRideStops({
   required ScheduleEntry entry,
 }) {
   final step = _rideStepForEntry(trip: trip, entry: entry);
-  _openRideStepStops(context: context, step: step);
+  _openRideStepStops(context: context, step: step, trip: trip);
 }
 
 /// 現在のナビ step が停留所・駅一覧を開ける乗車区間なら返す。
@@ -171,7 +173,7 @@ void openNavigationRideStops({
     currentStepId: currentStepId,
   );
   if (step == null) return;
-  _openRideStepStops(context: context, step: step);
+  _openRideStepStops(context: context, step: step, trip: trip);
 }
 
 StepSeg _rideStepForEntry({
@@ -287,20 +289,33 @@ void openCurrentRideStops({
   );
   if (step == null) return;
 
-  _openRideStepStops(context: context, step: step);
+  _openRideStepStops(context: context, step: step, trip: trip);
 }
 
 void _openRideStepStops({
   required BuildContext context,
   required StepSeg step,
+  required Trip trip,
   DateTime? referenceTime,
 }) {
+  final active = trip.travelPhase == TravelPhase.active;
+  final Widget page = SegmentStopsPage(
+    segment: step,
+    referenceTime: referenceTime,
+    showLivePosition: active,
+  );
+
+  // The trip-specific Riverpod scope lives below the app Navigator.
+  // Preserve that exact scope for the pushed page, otherwise a live marker
+  // could accidentally read another trip's progress.
+  final Widget destination = active
+      ? UncontrolledProviderScope(
+          container: ProviderScope.containerOf(context),
+          child: page,
+        )
+      : page;
+
   Navigator.of(context).push(
-    MaterialPageRoute(
-      builder: (_) => SegmentStopsPage(
-        segment: step,
-        referenceTime: referenceTime,
-      ),
-    ),
+    MaterialPageRoute(builder: (_) => destination),
   );
 }

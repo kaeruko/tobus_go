@@ -1696,5 +1696,10 @@
   "routeSearchLimitMessage": "There were too many route options to finish this search. Try changing your departure point, destination or departure date and time.",
   "routeSearchErrorMessage": "Something went wrong while searching. Check your connection or wait a moment, then try again.",
   "routeSearchByTime": "Search by shortest time",
-  "adPrivacyOptions": "Ad privacy settings"
+  "adPrivacyOptions": "Ad privacy settings",
+  "rideVehiclePosition": "Vehicle position (while riding, approximate)",
+  "rideVehicleStopped": "Stopped at this stop",
+  "rideVehicleMoving": "Moving toward the next stop",
+  "rideNextStop": "Next stop",
+  "ridePositionNotConfirmed": "Unable to confirm a position on this stop list. Check realtime updates."
 }

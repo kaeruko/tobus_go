@@ -1712,5 +1712,10 @@
   "routeSearchLimitMessage": "검색할 경로가 너무 많아 완료하지 못했어요. 출발지, 도착지 또는 출발 날짜와 시간을 변경한 후 다시 시도해 주세요.",
   "routeSearchErrorMessage": "검색 중 문제가 발생했어요. 네트워크 연결을 확인하거나 잠시 후 다시 시도해 주세요.",
   "routeSearchByTime": "최단 시간으로 검색",
-  "adPrivacyOptions": "광고 개인정보 보호 설정"
+  "adPrivacyOptions": "광고 개인정보 보호 설정",
+  "rideVehiclePosition": "차량 현재 위치(승차 중 참고용)",
+  "rideVehicleStopped": "이 정류장에 정차 중",
+  "rideVehicleMoving": "다음 정류장으로 이동 중",
+  "rideNextStop": "다음 정류장",
+  "ridePositionNotConfirmed": "정류장 목록에서 현재 위치를 확인할 수 없습니다. 실시간 정보를 확인해 주세요."
 }

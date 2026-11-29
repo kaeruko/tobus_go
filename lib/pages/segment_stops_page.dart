@@ -1,8 +1,12 @@
 import 'package:flutter/cupertino.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../l10n/app_localizations.dart';
+import '../logic/ride_stop_position.dart';
+import '../providers/member_mode_provider.dart';
+import '../providers/member_nav_progress_provider.dart';
 import '../l10n/transit_name_localizations.dart';
 import '../models/route_models.dart';
 import '../utils/stop_map_utils.dart';
@@ -13,11 +17,13 @@ import '../widgets/train_timetable_view.dart';
 class SegmentStopsPage extends StatefulWidget {
   final StepSeg segment;
   final DateTime? referenceTime;
+  final bool showLivePosition;
 
   const SegmentStopsPage({
     super.key,
     required this.segment,
     this.referenceTime,
+    this.showLivePosition = false,
   });
 
   @override
@@ -26,6 +32,8 @@ class SegmentStopsPage extends StatefulWidget {
 
 class _SegmentStopsPageState extends State<SegmentStopsPage> {
   bool _expanded = true;
+  final GlobalKey _currentPositionKey = GlobalKey();
+  String? _lastScrollTarget;
 
   void _popToPreviousAppPage(BuildContext context) {
     final navigator = Navigator.of(context);
@@ -52,9 +60,61 @@ class _SegmentStopsPageState extends State<SegmentStopsPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (!widget.showLivePosition) {
+      return _buildStops(context, position: null, positionUnavailable: false);
+    }
+    return Consumer(
+      builder: (context, ref, _) {
+        final navigation = ref.watch(memberNavProgressProvider);
+        final realtime = ref.watch(memberModeControllerProvider);
+        final position = RideStopPositionResolver.resolve(
+          segment: widget.segment,
+          displayStops: _displayStops,
+          currentStepId: navigation.currentStepId,
+          busProgress: navigation.busProgress,
+          railProgress: navigation.railProgress,
+          memory: realtime.replanTransitMemory,
+          realtimeUnavailable: navigation.rideRealtimeUnavailable,
+        );
+        final positionUnavailable =
+            navigation.currentStepId == widget.segment.stepId &&
+            realtime.replanTransitMemory.knownOnboardStepId == widget.segment.stepId &&
+            position == null;
+        return _buildStops(
+          context,
+          position: position,
+          positionUnavailable: positionUnavailable,
+        );
+      },
+    );
+  }
+
+  void _scrollToPosition(RideStopPosition? position) {
+    if (position == null || !_expanded) return;
+    final target = '${widget.segment.stepId}:${position.markerAfterIndex}:${position.atStop}';
+    if (_lastScrollTarget == target) return;
+    _lastScrollTarget = target;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final targetContext = _currentPositionKey.currentContext;
+      if (!mounted || !_expanded || targetContext == null) return;
+      Scrollable.ensureVisible(
+        targetContext,
+        alignment: 0.35,
+        duration: const Duration(milliseconds: 350),
+        curve: Curves.easeInOut,
+      );
+    });
+  }
+
+  Widget _buildStops(
+    BuildContext context, {
+    required RideStopPosition? position,
+    required bool positionUnavailable,
+  }) {
     final l10n = AppLocalizations.of(context);
     final locale = Localizations.localeOf(context);
     final displayStops = _displayStops;
+    _scrollToPosition(position);
 
     return CupertinoPageScaffold(
       navigationBar: CupertinoNavigationBar(
@@ -72,7 +132,10 @@ class _SegmentStopsPageState extends State<SegmentStopsPage> {
             CupertinoButton(
               key: const ValueKey('segment-guide-toggle'),
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
-              onPressed: () => setState(() => _expanded = !_expanded),
+              onPressed: () => setState(() {
+                _expanded = !_expanded;
+                if (_expanded) _lastScrollTarget = null;
+              }),
               child: Row(
                 children: [
                   Expanded(
@@ -119,24 +182,117 @@ class _SegmentStopsPageState extends State<SegmentStopsPage> {
                 margin: const EdgeInsets.symmetric(horizontal: 16),
                 color: CupertinoColors.separator.resolveFrom(context),
               ),
+              if (positionUnavailable)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                  child: Text(
+                    l10n.ridePositionNotConfirmed,
+                    style: TextStyle(
+                      color: CupertinoColors.secondaryLabel.resolveFrom(context),
+                      fontSize: 13,
+                    ),
+                  ),
+                ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
                 child: Column(
                   children: [
-                    for (var index = 0; index < displayStops.length; index++)
+                    for (var index = 0; index < displayStops.length; index++) ...[
                       _StopRow(
                         segment: widget.segment,
                         referenceTime: widget.referenceTime,
                         stop: displayStops[index],
                         isFirst: index == 0,
                         isLast: index == displayStops.length - 1,
+                        passed: position != null &&
+                            index <= position.passedThroughIndex &&
+                            displayStops[index].isInRideRange,
+                        next: position?.nextStopIndex == index,
                       ),
+                      if (position?.markerAfterIndex == index)
+                        KeyedSubtree(
+                          key: _currentPositionKey,
+                          child: _LiveVehiclePositionRow(atStop: position!.atStop),
+                        ),
+                    ],
                   ],
                 ),
               ),
             ],
           ],
         ),
+      ),
+    );
+  }
+}
+
+
+class _LiveVehiclePositionRow extends StatelessWidget {
+  final bool atStop;
+
+  const _LiveVehiclePositionRow({required this.atStop});
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 30,
+            child: Center(
+              child: Container(
+                width: 21,
+                height: 21,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: CupertinoColors.activeBlue.resolveFrom(context),
+                  border: Border.all(
+                    color: CupertinoColors.white.resolveFrom(context),
+                    width: 2,
+                  ),
+                ),
+                child: const Icon(
+                  CupertinoIcons.location_solid,
+                  size: 12,
+                  color: CupertinoColors.white,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: CupertinoColors.activeBlue.resolveFrom(context)
+                    .withValues(alpha: 0.10),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    l10n.rideVehiclePosition,
+                    style: const TextStyle(
+                      color: CupertinoColors.activeBlue,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13,
+                    ),
+                  ),
+                  Text(
+                    atStop ? l10n.rideVehicleStopped : l10n.rideVehicleMoving,
+                    style: TextStyle(
+                      color: CupertinoColors.secondaryLabel.resolveFrom(context),
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -194,6 +350,8 @@ class _StopRow extends StatelessWidget {
   final StopPoint stop;
   final bool isFirst;
   final bool isLast;
+  final bool passed;
+  final bool next;
 
   const _StopRow({
     required this.segment,
@@ -201,6 +359,8 @@ class _StopRow extends StatelessWidget {
     required this.stop,
     required this.isFirst,
     required this.isLast,
+    this.passed = false,
+    this.next = false,
   });
 
   @override
@@ -287,10 +447,17 @@ class _StopRow extends StatelessWidget {
                             : CupertinoColors.activeGreen.resolveFrom(context),
                         width: 2,
                       ),
-                      color: isEndpoint
+                      color: isEndpoint || passed
                           ? CupertinoColors.activeGreen.resolveFrom(context)
                           : CupertinoColors.systemBackground.resolveFrom(context),
                     ),
+                    child: passed
+                        ? const Icon(
+                            CupertinoIcons.check_mark,
+                            size: 9,
+                            color: CupertinoColors.white,
+                          )
+                        : null,
                   ),
                 ),
               ],
@@ -349,7 +516,10 @@ class _StopRow extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Expanded(
-                        child: Text(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
                           stopName,
                           style: TextStyle(
                             fontSize: isEndpoint ? 17 : 15,
@@ -359,6 +529,17 @@ class _StopRow extends StatelessWidget {
                                 ? CupertinoColors.secondaryLabel.resolveFrom(context)
                                 : CupertinoColors.label.resolveFrom(context),
                           ),
+                            ),
+                            if (next)
+                              Text(
+                                l10n.rideNextStop,
+                                style: const TextStyle(
+                                  color: CupertinoColors.activeGreen,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                          ],
                         ),
                       ),
                       if (hasTimetable)

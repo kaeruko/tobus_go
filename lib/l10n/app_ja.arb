@@ -1696,5 +1696,10 @@
   "routeSearchLimitMessage": "経路の候補が多いため、検索を完了できませんでした。出発地・到着地や出発日時を変更して、もう一度お試しください。",
   "routeSearchErrorMessage": "検索中に問題が発生しました。通信環境を確認するか、少し時間をおいてから、もう一度お試しください。",
   "routeSearchByTime": "時間優先で検索",
-  "adPrivacyOptions": "広告のプライバシー設定"
+  "adPrivacyOptions": "広告のプライバシー設定",
+  "rideVehiclePosition": "車両の現在位置（乗車中の目安）",
+  "rideVehicleStopped": "この停留所に停車中",
+  "rideVehicleMoving": "次の停留所へ移動中",
+  "rideNextStop": "次の停留所",
+  "ridePositionNotConfirmed": "現在位置を停留所一覧で確認できません。リアルタイム情報を確認してください。"
 }
