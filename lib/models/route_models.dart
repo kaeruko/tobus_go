@@ -917,6 +917,7 @@ class StopPoint {
   final bool isDestination;
   final bool isInRideRange;
   final String? stopId; // ★追加: 停留所ID (odpt:BusstopPole:...)
+  final String? odptId; // Source station identity for exact rail timetable selection.
 
   StopPoint({
     required this.name,
@@ -926,6 +927,7 @@ class StopPoint {
     this.isDestination = false,
     this.isInRideRange = true,
     this.stopId, // ★追加
+    this.odptId,
   });
 
   factory StopPoint.fromJson(Map<String, dynamic> json) {
@@ -940,6 +942,7 @@ class StopPoint {
       isDestination: json['is_destination'] ?? false,
       isInRideRange: json['is_in_ride_range'] ?? true,
       stopId: json['stop_id'] ?? json['id'], // ★追加: バックエンドが返すJSONのキーに合わせて調整
+      odptId: json['odpt_id']?.toString(),
     );
   }
 
@@ -957,6 +960,7 @@ class StopPoint {
       'lat': point.latitude,
       'lon': point.longitude,
       'id': stopId,
+      if (odptId != null) 'odpt_id': odptId,
     };
   }
 }
