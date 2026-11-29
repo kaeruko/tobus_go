@@ -24,6 +24,49 @@ class TrainRouteIdentityRequest(BaseModel):
 
 
 def register_train_routes(app) -> None:
+    @app.get("/train/timetable")
+    async def train_timetable(
+        station_id: str = Query(...),
+        destination_id: str = Query(...),
+        route_id: str = Query(...),
+        operator_id: str = Query(...),
+        date: str = Query(...),
+    ):
+        from datetime import date as calendar_date
+
+        from app.services.train_timetable import build_train_timetable
+
+        if getattr(app.state, "loading_status", "starting") != "ready":
+            raise HTTPException(503, detail={
+                "code": "train_timetable_not_ready",
+                "message": "Tokyo timetable data is not ready",
+            })
+        manager = getattr(app.state, "TM", None)
+        if manager is None:
+            raise HTTPException(503, detail={
+                "code": "train_timetable_manager_missing",
+                "message": "Tokyo timetable manager is not initialized",
+            })
+        try:
+            service_date = calendar_date.fromisoformat(date)
+            if service_date.isoformat() != date:
+                raise ValueError("non-canonical ISO date")
+        except ValueError as error:
+            raise HTTPException(400, detail={
+                "code": "train_timetable_date_invalid",
+                "message": "date must use YYYY-MM-DD",
+            }) from error
+
+        return build_train_timetable(
+            manager,
+            station_id=station_id,
+            destination_id=destination_id,
+            route_id=route_id,
+            operator_id=operator_id,
+            service_date=service_date,
+            day_type=determine_day_type(service_date),
+        )
+
     @app.get("/train/location")
     async def train_location(
         trip_id: str | None = Query(None),
