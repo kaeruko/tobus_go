@@ -18,7 +18,7 @@ from datetime import date
 import json
 from pathlib import Path
 import pickle
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 from app.services.train_timetable import build_train_timetable
 from toei_engine import determine_day_type
@@ -260,6 +260,8 @@ def audit_sources(
     toei_path: Path,
     gtfs_dir: Path,
     dates: list[date],
+    *,
+    required_operator_routes: dict[str, int] | None = None,
 ) -> list[dict]:
     if not dates:
         raise ValueError("Audit requires explicit service dates")
@@ -268,12 +270,21 @@ def audit_sources(
         day_type = determine_day_type(service_date)
         raw = official_toei_runs(toei_path, str(day_type))
         raw.update(official_metro_runs(gtfs_dir, graph, service_date))
+        if required_operator_routes is not None:
+            actual_counts = Counter(operator for operator, _ in raw)
+            if dict(actual_counts) != required_operator_routes:
+                raise AssertionError(
+                    "Official rail source has incomplete route coverage: "
+                    f"date={service_date} actual={dict(actual_counts)} "
+                    f"required={required_operator_routes}"
+                )
         for (operator, route), runs in sorted(raw.items()):
             stations = sorted({call[0] if operator == "toei_subway" else call[0]
                                for _, calls in runs for call in calls})
             if len(stations) < 2:
                 raise ValueError(f"Official route has fewer than two stations: {operator}/{route}")
             checked = 0
+            verified_departures = 0
             for station in stations:
                 for destination in stations:
                     if station == destination:
@@ -289,8 +300,8 @@ def audit_sources(
                         for entry in actual["departures"]
                     ]
                     if sorted(observed) != expected:
-                        missing = sorted(set(expected) - set(observed))
-                        extra = sorted(set(observed) - set(expected))
+                        missing = sorted((Counter(expected) - Counter(observed)).elements())
+                        extra = sorted((Counter(observed) - Counter(expected)).elements())
                         raise AssertionError(
                             "Official rail timetable comparison failed: "
                             f"date={service_date} operator={operator} route={route} "
@@ -299,10 +310,14 @@ def audit_sources(
                             f"missing={missing[:8]} extra={extra[:8]}"
                         )
                     checked += 1
+                    verified_departures += len(expected)
             reports.append({
                 "date": service_date.isoformat(), "operator": operator,
                 "route": route, "station_pairs": checked,
-                "trains": len(runs), "result": "pass",
+                "trains": len(runs),
+                "verified_departures": verified_departures,
+                "false_positives": 0, "false_negatives": 0,
+                "result": "pass",
             })
     return reports
 
@@ -324,12 +339,16 @@ def main() -> None:
         raise ValueError("Prebuilt state must contain G and TM")
     report = audit_sources(
         state["TM"], state["G"], args.toei_json, args.metro_gtfs_dir, dates,
+        required_operator_routes={"toei_subway": 4, "tokyo_metro": 9},
     )
     print(json.dumps({
         "official_source_audit": "passed",
         "date_count": len(dates),
         "route_date_count": len(report),
         "station_pairs": sum(item["station_pairs"] for item in report),
+        "verified_departures": sum(item["verified_departures"] for item in report),
+        "false_positives": 0,
+        "false_negatives": 0,
         "report": report,
     }, ensure_ascii=False, indent=2))
 
