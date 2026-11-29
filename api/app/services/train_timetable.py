@@ -131,7 +131,7 @@ def build_train_timetable(
         if operator_id == "tokyo_metro":
             if record.get("operator_id") != "tokyo_metro":
                 raise ValueError(f"Incorrect operator on Metro segment: {run!r}")
-            if record.get("service_id") is None:
+            if not isinstance(record.get("service_id"), str) or not record["service_id"]:
                 raise ValueError(f"Metro timetable segment has no service_id: {run!r}")
         by_run[run].append((sequence, origin, dest, dep, arr))
 
@@ -169,4 +169,14 @@ def build_train_timetable(
         "date": service_date.isoformat(),
         "day_type": str(day_type),
         "times": [_clock(departure) for departure, _, _ in departures],
+        # Kept alongside the simple display list so official-source audits
+        # can distinguish different trains departing in the same minute.
+        "departures": [
+            {
+                "time": _clock(departure),
+                "run_key": run,
+                "stop_sequence": sequence,
+            }
+            for departure, run, sequence in departures
+        ],
     }
