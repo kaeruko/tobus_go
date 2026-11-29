@@ -7,7 +7,11 @@ import '../models/toei_subway_map_data.dart';
 /// Original, offline schematic based only on the ordered station-number data.
 /// No Tokyo Metropolitan Government route-map artwork is embedded or copied.
 class ToeiSubwayMapPage extends StatefulWidget {
-  const ToeiSubwayMapPage({super.key});
+  /// Allows a verified model to be supplied by deterministic widget tests.
+  /// Production loads the bundled source without network access.
+  final ToeiSubwayMapData? initialData;
+
+  const ToeiSubwayMapPage({super.key, this.initialData});
 
   @override
   State<ToeiSubwayMapPage> createState() => _ToeiSubwayMapPageState();
@@ -23,9 +27,11 @@ class _ToeiSubwayMapPageState extends State<ToeiSubwayMapPage> {
   @override
   void initState() {
     super.initState();
-    _data = rootBundle
-        .loadString('assets/data/toei_subway_stations.json')
-        .then(ToeiSubwayMapData.parse);
+    _data = widget.initialData != null
+        ? Future<ToeiSubwayMapData>.value(widget.initialData!)
+        : rootBundle
+            .loadString('assets/data/toei_subway_stations.json')
+            .then(ToeiSubwayMapData.parse);
   }
 
   @override

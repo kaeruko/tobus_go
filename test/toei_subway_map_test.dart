@@ -83,11 +83,12 @@ void main() {
   });
 
   testWidgets('zoomable full map and individual line selection', (tester) async {
+    final verified = await loadVerifiedMap();
     await tester.pumpWidget(MaterialApp(
       locale: const Locale('ja'),
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
-      home: const ToeiSubwayMapPage(),
+      home: ToeiSubwayMapPage(initialData: verified),
     ));
     await tester.pumpAndSettle();
     expect(find.text('都営地下鉄路線図'), findsOneWidget);
