@@ -197,6 +197,18 @@ class TrainTimetableTest(unittest.TestCase):
 
     def test_wrong_metro_route_id_is_not_an_empty_timetable(self):
         day = date(2026, 12, 1)
+        manager = _metro_manager()
+        # Route 2 belongs to a different official railway in this fixture.
+        for record in manager.tokyo_metro_patterns_by_service["week"]:
+            if record["route_id"] == "tokyo_metro:2":
+                record["origin_id"] = (
+                    "odpt.Station:TokyoMetro.Hanzomon."
+                    + record["origin_id"].rsplit(".", 1)[-1]
+                )
+                record["next_sta"] = (
+                    "odpt.Station:TokyoMetro.Hanzomon."
+                    + record["next_sta"].rsplit(".", 1)[-1]
+                )
         for route_id, expected_code in (
             ("tokyo_metro:missing", "train_timetable_route_unknown"),
             ("tokyo_metro:2", "train_timetable_route_line_mismatch"),
@@ -204,7 +216,7 @@ class TrainTimetableTest(unittest.TestCase):
             with self.subTest(route_id=route_id):
                 with self.assertRaises(HTTPException) as error:
                     build_train_timetable(
-                        _metro_manager(),
+                        manager,
                         station_id=M_A,
                         destination_id=M_C,
                         route_id=route_id,
