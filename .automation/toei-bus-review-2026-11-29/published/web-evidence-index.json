@@ -1,0 +1,370 @@
+[
+  {
+    "path": "official-2331-01-approaching.html",
+    "url": "https://tobus.jp/sp/blsys/approaching?ln=ja&stopcode=2331",
+    "fetched_at": "2026-11-29T09:49:06.042808+00:00",
+    "status": 200,
+    "bytes": 16223,
+    "sha256": "34af4d852411ecb15613572f2a8513b534671a03e46e358be34a88ce65d42cad"
+  },
+  {
+    "path": "official-2331-01-detail.html",
+    "url": "https://tobus.jp/sp/blsys/stop?ln=ja&routecode=85&stopid=2331&poleno=1",
+    "fetched_at": "2026-11-29T09:49:39.499921+00:00",
+    "status": 200,
+    "bytes": 30923,
+    "sha256": "60d276d442d0fb64a2414002dc84d18bc04b01b0a23f884bc437b74fa1963c74"
+  },
+  {
+    "path": "official-2331-01-map.html",
+    "url": "https://tobus.jp/sp/blsys/stop/map?ln=ja&routecode=85&stopid=2331&poleno=1",
+    "fetched_at": "2026-11-29T09:49:39.499921+00:00",
+    "status": 200,
+    "bytes": 19820,
+    "sha256": "52d1d7d43672daf17393f2e82566eb007e7df61ddd6a83e8aa1622e357bce36f"
+  },
+  {
+    "path": "official-2331-01-poles.html",
+    "url": "https://tobus.jp/sp/blsys/pole/busstoplist?ln=ja&stopid=2331",
+    "fetched_at": "2026-11-29T09:50:17.430571+00:00",
+    "status": 200,
+    "bytes": 6181,
+    "sha256": "633562a52f4ae5a53f5651c2b3ff119df924b0f9177b1194745ac8ffd0fe5d64"
+  },
+  {
+    "path": "official-2331-01-map-route-xhr.json",
+    "url": "https://tobus.jp/sp/blsys/route/jsonmap?ln=ja&routeid=85&stopid=3781",
+    "fetched_at": "2026-11-29T09:52:31.616082+00:00",
+    "status": 200,
+    "bytes": 108416,
+    "sha256": "9ac726a3311336b366109fb52ec8e4caecdfaf55e82e14bffb687e0e5c173b89"
+  },
+  {
+    "path": "osm-2331-01.osm",
+    "url": "https://api.openstreetmap.org/api/0.6/map?bbox=139.857216,35.650748,139.862216,35.654748000000005",
+    "fetched_at": "2026-11-29T09:49:06.043808+00:00",
+    "status": 200,
+    "bytes": 503129,
+    "sha256": "5f1f6a3e728b8b2aef796c14faa71d33d2742ad34a44d312590559d5f2442b8e"
+  },
+  {
+    "path": "official-0690-05-approaching.html",
+    "url": "https://tobus.jp/sp/blsys/approaching?ln=ja&stopcode=690",
+    "fetched_at": "2026-11-29T09:49:06.043808+00:00",
+    "status": 200,
+    "bytes": 17159,
+    "sha256": "9cbbb4287d8ef30934fd2a8501b5b0da7e9ca93ef05d55e920cc2cfd3dd68572"
+  },
+  {
+    "path": "official-0690-05-detail.html",
+    "url": "https://tobus.jp/sp/blsys/stop?ln=ja&routecode=45&stopid=690&poleno=5",
+    "fetched_at": "2026-11-29T09:49:39.501012+00:00",
+    "status": 200,
+    "bytes": 39834,
+    "sha256": "3cb1a33aebf2bec06553b93cb90ed8e325f18536c748b0b7f9733a97c3769871"
+  },
+  {
+    "path": "official-0690-05-map.html",
+    "url": "https://tobus.jp/sp/blsys/stop/map?ln=ja&routecode=45&stopid=690&poleno=5",
+    "fetched_at": "2026-11-29T09:49:39.501012+00:00",
+    "status": 200,
+    "bytes": 20156,
+    "sha256": "0fce494135dc88a75b93de631cb1c9ea84e05f8cedd54f30c996eb643266cd5e"
+  },
+  {
+    "path": "official-0690-05-poles.html",
+    "url": "https://tobus.jp/sp/blsys/pole/busstoplist?ln=ja&stopid=690",
+    "fetched_at": "2026-11-29T09:50:17.432618+00:00",
+    "status": 200,
+    "bytes": 6180,
+    "sha256": "a6fd055daf774905e05917bfde98b3869645411d7a015029d63dbe8d641bcde3"
+  },
+  {
+    "path": "official-0690-05-map-route-xhr.json",
+    "url": "https://tobus.jp/sp/blsys/route/jsonmap?ln=ja&routeid=45&stopid=1575",
+    "fetched_at": "2026-11-29T09:52:31.617081+00:00",
+    "status": 200,
+    "bytes": 585797,
+    "sha256": "359e4ea2ab3f57e1529ced0888582ea0c50e0dcdc414cea5bea6b40e96c24a32"
+  },
+  {
+    "path": "osm-0690-05.osm",
+    "url": "https://api.openstreetmap.org/api/0.6/map?bbox=139.82352,35.643589999999996,139.82852,35.64759",
+    "fetched_at": "2026-11-29T09:49:06.045808+00:00",
+    "status": 200,
+    "bytes": 848299,
+    "sha256": "9269ce87c47c4e01132e36e09d82a8bfc6ab755c02b159691488a98c67079d28"
+  },
+  {
+    "path": "official-0608-04-approaching.html",
+    "url": "https://tobus.jp/sp/blsys/approaching?ln=ja&stopcode=608",
+    "fetched_at": "2026-11-29T09:49:06.647409+00:00",
+    "status": 200,
+    "bytes": 17844,
+    "sha256": "a8e0686efcc6935953761a4fea737f1f8b3fa040496db735eb4a5b860931bca5"
+  },
+  {
+    "path": "official-0608-04-detail.html",
+    "url": "https://tobus.jp/sp/blsys/stop?ln=ja&routecode=161&stopid=608&poleno=4",
+    "fetched_at": "2026-11-29T09:49:39.853671+00:00",
+    "status": 200,
+    "bytes": 42406,
+    "sha256": "4d9f08806ad15abb3f354b70245f99b39ee8a10b98362dd8da9a9bfb2047d0ef"
+  },
+  {
+    "path": "official-0608-04-map.html",
+    "url": "https://tobus.jp/sp/blsys/stop/map?ln=ja&routecode=161&stopid=608&poleno=4",
+    "fetched_at": "2026-11-29T09:49:39.934912+00:00",
+    "status": 200,
+    "bytes": 6203,
+    "sha256": "c1642bbff7b3ac72ec8653ccf53a306786b60ce96534bfcc78844145579d9570"
+  },
+  {
+    "path": "official-0608-04-poles.html",
+    "url": "https://tobus.jp/sp/blsys/pole/busstoplist?ln=ja&stopid=608",
+    "fetched_at": "2026-11-29T09:50:17.704583+00:00",
+    "status": 200,
+    "bytes": 6180,
+    "sha256": "79d08e9dcc3659b9fff0eda59b4675819e438f21baaa93e2ef44c191a4a57645"
+  },
+  {
+    "path": "official-0608-04-valid-map-route-xhr.json",
+    "url": "https://tobus.jp/sp/blsys/route/jsonmap?ln=ja&routeid=161&stopid=1422",
+    "fetched_at": "2026-11-29T09:52:50.862242+00:00",
+    "status": 200,
+    "bytes": 493481,
+    "sha256": "13745b15cc7b24346d93cdbf8a14c68655656269a65f9d471ebb6793c4fff6b9"
+  },
+  {
+    "path": "official-0608-04-valid-map.html",
+    "url": "https://tobus.jp/sp/blsys/stop/map?ln=ja&routecode=161&stopid=608&poleno=1",
+    "fetched_at": "2026-11-29T09:52:31.634083+00:00",
+    "status": 200,
+    "bytes": 20107,
+    "sha256": "88e7211765e4548b98e05aea863d53d023930f37a7d9bf10c6dd202d498090ce"
+  },
+  {
+    "path": "osm-0608-04.osm",
+    "url": "https://api.openstreetmap.org/api/0.6/map?bbox=139.738583,35.621297999999996,139.743583,35.625298",
+    "fetched_at": "2026-11-29T09:49:06.648409+00:00",
+    "status": 200,
+    "bytes": 4251469,
+    "sha256": "a5bd7a5ef9e7b82ba3a8b8e95b3906669bc033d39766417f39ed674ac0fad821"
+  },
+  {
+    "path": "official-1355-02-approaching.html",
+    "url": "https://tobus.jp/sp/blsys/approaching?ln=ja&stopcode=1355",
+    "fetched_at": "2026-11-29T09:49:07.224156+00:00",
+    "status": 200,
+    "bytes": 14997,
+    "sha256": "f56c421b57d3416932851b450d16f84a436390bafacc440cc51a2a9416fd1a12"
+  },
+  {
+    "path": "official-1355-02-detail.html",
+    "url": "https://tobus.jp/sp/blsys/stop?ln=ja&routecode=280&stopid=1355&poleno=2",
+    "fetched_at": "2026-11-29T09:49:40.269491+00:00",
+    "status": 200,
+    "bytes": 77987,
+    "sha256": "1ed8955082e1138460613362fbc123f98165e52dec782234fcb103a732e8b994"
+  },
+  {
+    "path": "official-1355-02-map.html",
+    "url": "https://tobus.jp/sp/blsys/stop/map?ln=ja&routecode=280&stopid=1355&poleno=2",
+    "fetched_at": "2026-11-29T09:49:40.303911+00:00",
+    "status": 200,
+    "bytes": 19757,
+    "sha256": "90385bd9b891e513d9901ad4238f07a582a341d1bd574737f6b31dcc366dced1"
+  },
+  {
+    "path": "official-1355-02-poles.html",
+    "url": "https://tobus.jp/sp/blsys/pole/busstoplist?ln=ja&stopid=1355",
+    "fetched_at": "2026-11-29T09:50:17.705582+00:00",
+    "status": 200,
+    "bytes": 6181,
+    "sha256": "af0b70ed9d49d3677e3218af10ec0f0731ce3bd5be831f0b4ec6534ec72deebe"
+  },
+  {
+    "path": "official-1355-02-map-route-xhr.json",
+    "url": "https://tobus.jp/sp/blsys/route/jsonmap?ln=ja&routeid=280&stopid=2845",
+    "fetched_at": "2026-11-29T09:52:31.636081+00:00",
+    "status": 200,
+    "bytes": 1619744,
+    "sha256": "228b4e03fe37a9b33313e18bdcfd68a839a4950bc41dff65c84bbf5ccf148633"
+  },
+  {
+    "path": "osm-1355-02.osm",
+    "url": "https://api.openstreetmap.org/api/0.6/map?bbox=139.308153,35.783024999999995,139.313153,35.787025",
+    "fetched_at": "2026-11-29T09:49:07.644782+00:00",
+    "status": 200,
+    "bytes": 2190391,
+    "sha256": "4a253fa9359c30da4f4e3c199ccd538cfad9051da376b5c07e3df5a97278f401"
+  },
+  {
+    "path": "official-2214-01-approaching.html",
+    "url": "https://tobus.jp/sp/blsys/approaching?ln=ja&stopcode=2214",
+    "fetched_at": "2026-11-29T09:49:08.190372+00:00",
+    "status": 200,
+    "bytes": 14197,
+    "sha256": "a297c21ff7daf290e0c676938a6c84a9d81930c7fdab3e4bc6400f78155846a6"
+  },
+  {
+    "path": "official-2214-01-detail.html",
+    "url": "https://tobus.jp/sp/blsys/stop?ln=ja&routecode=86&stopid=2214&poleno=1",
+    "fetched_at": "2026-11-29T09:49:40.447483+00:00",
+    "status": 200,
+    "bytes": 32906,
+    "sha256": "26ef638500ae94e9611dce395ef16cd6e7401967b2860f653795a22c7952dc31"
+  },
+  {
+    "path": "official-2214-01-map.html",
+    "url": "https://tobus.jp/sp/blsys/stop/map?ln=ja&routecode=86&stopid=2214&poleno=1",
+    "fetched_at": "2026-11-29T09:49:40.499370+00:00",
+    "status": 200,
+    "bytes": 20149,
+    "sha256": "ab7171443f49ed601ea1cc519160ddde2dc6f25d7bf96ab7aa55e5c99534604a"
+  },
+  {
+    "path": "official-2214-01-poles.html",
+    "url": "https://tobus.jp/sp/blsys/pole/busstoplist?ln=ja&stopid=2214",
+    "fetched_at": "2026-11-29T09:50:17.706582+00:00",
+    "status": 200,
+    "bytes": 6181,
+    "sha256": "d1cbba0e27fdfe13b85e0b22bd7a8668e638c22baca3328ba933b7565189e71a"
+  },
+  {
+    "path": "official-2214-01-map-route-xhr.json",
+    "url": "https://tobus.jp/sp/blsys/route/jsonmap?ln=ja&routeid=86&stopid=3640",
+    "fetched_at": "2026-11-29T09:52:31.998692+00:00",
+    "status": 200,
+    "bytes": 128563,
+    "sha256": "8420b1230ddf21e860381ffde29e62f8cd1a200aaf72a9180376afb8a90d3d4b"
+  },
+  {
+    "path": "osm-2214-01.osm",
+    "url": "https://api.openstreetmap.org/api/0.6/map?bbox=139.84584,35.695218999999994,139.85084,35.699219",
+    "fetched_at": "2026-11-29T09:49:08.383355+00:00",
+    "status": 200,
+    "bytes": 1243629,
+    "sha256": "f88efff509596448f7455f6b11e2ff936e7029ff3f48bb45fdf1c66fa6e8d800"
+  },
+  {
+    "path": "official-1291-01-approaching.html",
+    "url": "https://tobus.jp/sp/blsys/approaching?ln=ja&stopcode=1291",
+    "fetched_at": "2026-11-29T09:49:08.388356+00:00",
+    "status": 200,
+    "bytes": 14834,
+    "sha256": "fd5a333cf6815278e973ded2ba517f33c27b90e607ffd58f182061e0204aec8b"
+  },
+  {
+    "path": "official-1291-01-detail.html",
+    "url": "https://tobus.jp/sp/blsys/stop?ln=ja&routecode=55&stopid=1291&poleno=1",
+    "fetched_at": "2026-11-29T09:49:40.790717+00:00",
+    "status": 200,
+    "bytes": 39971,
+    "sha256": "6879c8bc252a2941e1eb2af8aa2dcc110e9f7653e32b524e729485fee63421b8"
+  },
+  {
+    "path": "official-1291-01-map.html",
+    "url": "https://tobus.jp/sp/blsys/stop/map?ln=ja&routecode=55&stopid=1291&poleno=1",
+    "fetched_at": "2026-11-29T09:49:40.806865+00:00",
+    "status": 200,
+    "bytes": 6203,
+    "sha256": "088aa7f0c67de2a12c57835da79a587231c87d794cf45bebbec8cf1ed1289eeb"
+  },
+  {
+    "path": "official-1291-01-poles.html",
+    "url": "https://tobus.jp/sp/blsys/pole/busstoplist?ln=ja&stopid=1291",
+    "fetched_at": "2026-11-29T09:50:17.896165+00:00",
+    "status": 200,
+    "bytes": 6181,
+    "sha256": "1c2831502d6a48dcbc2eb00dd2a4185edb2777241551ba987578ed4fc1e26f0f"
+  },
+  {
+    "path": "official-1291-01-valid-map-route-xhr.json",
+    "url": "https://tobus.jp/sp/blsys/route/jsonmap?ln=ja&routeid=55&stopid=2747",
+    "fetched_at": "2026-11-29T09:52:50.874977+00:00",
+    "status": 200,
+    "bytes": 169081,
+    "sha256": "d3714bff6b7be119c4066e9c0e3da9f47fc52d8847eff69599f136e6f78c4bb3"
+  },
+  {
+    "path": "official-1291-01-valid-map.html",
+    "url": "https://tobus.jp/sp/blsys/stop/map?ln=ja&routecode=55&stopid=1291&poleno=2",
+    "fetched_at": "2026-11-29T09:52:32.266010+00:00",
+    "status": 200,
+    "bytes": 19962,
+    "sha256": "f912d25668623b0e9df141bcb3fa5e30cf8a0190b28b4f14277ce215a7879826"
+  },
+  {
+    "path": "osm-1291-01.osm",
+    "url": "https://api.openstreetmap.org/api/0.6/map?bbox=139.863518,35.722825,139.868518,35.726825000000005",
+    "fetched_at": "2026-11-29T09:49:08.716257+00:00",
+    "status": 200,
+    "bytes": 1502790,
+    "sha256": "3d81e9304fb1e114aea8038e2ed3cb906776b4eba2c3010d4d60cad1af2c9e77"
+  },
+  {
+    "path": "official-1133-02-approaching.html",
+    "url": "https://tobus.jp/sp/blsys/approaching?ln=ja&stopcode=1133",
+    "fetched_at": "2026-11-29T09:49:09.359862+00:00",
+    "status": 200,
+    "bytes": 16421,
+    "sha256": "1f9232cc053a2834162327131f57b506fd553509114428f055ba0d2365a2d8cc"
+  },
+  {
+    "path": "official-1133-02-detail.html",
+    "url": "https://tobus.jp/sp/blsys/stop?ln=ja&routecode=116&stopid=1133&poleno=2",
+    "fetched_at": "2026-11-29T09:49:41.115575+00:00",
+    "status": 200,
+    "bytes": 46045,
+    "sha256": "0fc0bdad3c57851e633e5bfe2753a63f073c538bf1066d323000ef1fc993e2d1"
+  },
+  {
+    "path": "official-1133-02-map.html",
+    "url": "https://tobus.jp/sp/blsys/stop/map?ln=ja&routecode=116&stopid=1133&poleno=2",
+    "fetched_at": "2026-11-29T09:49:41.192753+00:00",
+    "status": 200,
+    "bytes": 20023,
+    "sha256": "22974c87c1be2abef48945a6e5b07b37d2ac775d08c493d1f8e98832b62fb761"
+  },
+  {
+    "path": "official-1133-02-poles.html",
+    "url": "https://tobus.jp/sp/blsys/pole/busstoplist?ln=ja&stopid=1133",
+    "fetched_at": "2026-11-29T09:50:17.897167+00:00",
+    "status": 200,
+    "bytes": 6181,
+    "sha256": "cf3d4c82efe39d5fe3c9a6c2f0c0edf31a2f07516df3cedd9eac66902d150811"
+  },
+  {
+    "path": "official-1133-02-map-route-xhr.json",
+    "url": "https://tobus.jp/sp/blsys/route/jsonmap?ln=ja&routeid=116&stopid=2431",
+    "fetched_at": "2026-11-29T09:52:32.359132+00:00",
+    "status": 200,
+    "bytes": 394528,
+    "sha256": "17d77d124765bc31e342fa1f557f480092228915c4679e6e8c20778478b6f24c"
+  },
+  {
+    "path": "osm-1133-02.osm",
+    "url": "https://api.openstreetmap.org/api/0.6/map?bbox=139.784049,35.776336,139.789049,35.780336000000005",
+    "fetched_at": "2026-11-29T09:49:09.903144+00:00",
+    "status": 200,
+    "bytes": 2388819,
+    "sha256": "f770e930a476a81f1b3e1802841d8d248c2c8d131b364eb1999b79eafd337add"
+  },
+  {
+    "url": "https://tobus.jp/sp/blsys/pole/busstoplist?ln=ja&stopid=690",
+    "sha256": "2919135efb6a60c2fc973ab3f47dd5bb4b935cf3ca10ee4806a0d02b91ab5403",
+    "fetched_at": "2026-11-29T09:53:11.331860+00:00",
+    "path": "official-0690-05-poles-xhr.json",
+    "status": 200,
+    "bytes": 1568
+  },
+  {
+    "url": "https://tobus.jp/sp/blsys/route/jsonmap?ln=ja&routeid=51&stopid=1574",
+    "sha256": "33df5e57a24c302b3dd6686186e35c66ef4038539dd7bd9f220153b2b49b9032",
+    "fetched_at": "2026-11-29T09:53:24.035888+00:00",
+    "path": "official-0690-05-nishiki18-route-xhr.json",
+    "status": 200,
+    "bytes": 246829
+  }
+]

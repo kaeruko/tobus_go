@@ -1,0 +1,51 @@
+{
+  "0608-04": [
+    {
+      "pickup_type": "",
+      "drop_off_type": "",
+      "rows": 6
+    }
+  ],
+  "1355-02": [
+    {
+      "pickup_type": "",
+      "drop_off_type": "",
+      "rows": 61
+    }
+  ],
+  "1133-02": [
+    {
+      "pickup_type": "",
+      "drop_off_type": "",
+      "rows": 172
+    }
+  ],
+  "0690-05": [
+    {
+      "pickup_type": "",
+      "drop_off_type": "",
+      "rows": 39
+    }
+  ],
+  "1291-01": [
+    {
+      "pickup_type": "",
+      "drop_off_type": "",
+      "rows": 156
+    }
+  ],
+  "2214-01": [
+    {
+      "pickup_type": "",
+      "drop_off_type": "",
+      "rows": 84
+    }
+  ],
+  "2331-01": [
+    {
+      "pickup_type": "",
+      "drop_off_type": "",
+      "rows": 223
+    }
+  ]
+}

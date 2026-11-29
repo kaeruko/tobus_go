@@ -1,0 +1,32 @@
+[
+  {
+    "path": "./.automation/tokyo-osm-stage-20261127/release-base-74b4eae-app_data.pkl",
+    "before": "ca84a9727f181c9cf0df481515d3bf533ff9126a04329584d0d4d918774132e2",
+    "after": "ca84a9727f181c9cf0df481515d3bf533ff9126a04329584d0d4d918774132e2",
+    "unchanged": true
+  },
+  {
+    "path": "./.automation/tokyo-osm-stage-20261127/s3-verified-74b4eae-app_data.pkl",
+    "before": "ca84a9727f181c9cf0df481515d3bf533ff9126a04329584d0d4d918774132e2",
+    "after": "ca84a9727f181c9cf0df481515d3bf533ff9126a04329584d0d4d918774132e2",
+    "unchanged": true
+  },
+  {
+    "path": "./api/data/app_data.pkl",
+    "before": "db10fc598e0da81e2ac200ba742ab75283440823651fb1d800037f7c0a74bae5",
+    "after": "db10fc598e0da81e2ac200ba742ab75283440823651fb1d800037f7c0a74bae5",
+    "unchanged": true
+  },
+  {
+    "path": "./api/data/odpt_BusroutePattern.json",
+    "before": "fdab5530589f99305d2085947cd3b8d4760c5328300b271ad2fba1249bec1313",
+    "after": "fdab5530589f99305d2085947cd3b8d4760c5328300b271ad2fba1249bec1313",
+    "unchanged": true
+  },
+  {
+    "path": "./api/data/odpt_BusstopPole.json",
+    "before": "f398d8c12150905537eb9989819985f0a2c9ad9ec16865081c483c3b752c7408",
+    "after": "f398d8c12150905537eb9989819985f0a2c9ad9ec16865081c483c3b752c7408",
+    "unchanged": true
+  }
+]

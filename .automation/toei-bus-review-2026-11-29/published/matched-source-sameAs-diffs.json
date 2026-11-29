@@ -1,0 +1,66 @@
+[
+  {
+    "path": "./.automation/tokyo-osm-stage-20261127/official/odpt_BusstopPole.json",
+    "sameAs_diff": {
+      "added": {},
+      "removed": {},
+      "changed": {}
+    }
+  },
+  {
+    "path": "./.automation/tokyo-osm-stage-20261127/official/odpt_BusroutePattern.json",
+    "sameAs_diff": {
+      "added": {},
+      "removed": {},
+      "changed": {}
+    }
+  },
+  {
+    "path": "./.automation/toei-bus-review-2026-11-29/input/2026-11-27/odpt_BusstopPole.json",
+    "sameAs_diff": {
+      "added": {},
+      "removed": {},
+      "changed": {}
+    }
+  },
+  {
+    "path": "./.automation/toei-bus-review-2026-11-29/input/2026-11-27/odpt_BusroutePattern.json",
+    "sameAs_diff": {
+      "added": {},
+      "removed": {},
+      "changed": {}
+    }
+  },
+  {
+    "path": "./build/tokyo-osm-stage-20261127/pinned-refetch/odpt_BusstopPole.json",
+    "sameAs_diff": {
+      "added": {},
+      "removed": {},
+      "changed": {}
+    }
+  },
+  {
+    "path": "./build/tokyo-osm-stage-20261127/pinned-refetch/odpt_BusroutePattern.json",
+    "sameAs_diff": {
+      "added": {},
+      "removed": {},
+      "changed": {}
+    }
+  },
+  {
+    "path": "./build/tokyo-osm-stage-20261127/official/odpt_BusstopPole.json",
+    "sameAs_diff": {
+      "added": {},
+      "removed": {},
+      "changed": {}
+    }
+  },
+  {
+    "path": "./build/tokyo-osm-stage-20261127/official/odpt_BusroutePattern.json",
+    "sameAs_diff": {
+      "added": {},
+      "removed": {},
+      "changed": {}
+    }
+  }
+]

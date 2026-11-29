@@ -1,0 +1,72 @@
+[
+  {
+    "path": "./.automation/tokyo-osm-stage-20261127/official/odpt_BusstopPole.json",
+    "sha256": "ac2606700e38145eb2b4ac5163c3bfaa179e73835580f66c9ded112d0b3343a0",
+    "bytes": 5506523,
+    "current_match": true,
+    "october_match": false
+  },
+  {
+    "path": "./.automation/tokyo-osm-stage-20261127/official/odpt_BusroutePattern.json",
+    "sha256": "5d75ef81747cfcb13b2ae3e82201653d558d6757280b26ffca0916551ae5f4f0",
+    "bytes": 3120685,
+    "current_match": true,
+    "october_match": false
+  },
+  {
+    "path": "./.automation/toei-bus-review-2026-11-29/input/2026-11-27/odpt_BusstopPole.json",
+    "sha256": "ac2606700e38145eb2b4ac5163c3bfaa179e73835580f66c9ded112d0b3343a0",
+    "bytes": 5506523,
+    "current_match": true,
+    "october_match": false
+  },
+  {
+    "path": "./.automation/toei-bus-review-2026-11-29/input/2026-11-27/odpt_BusroutePattern.json",
+    "sha256": "5d75ef81747cfcb13b2ae3e82201653d558d6757280b26ffca0916551ae5f4f0",
+    "bytes": 3120685,
+    "current_match": true,
+    "october_match": false
+  },
+  {
+    "path": "./build/tokyo-osm-stage-20261127/pinned-refetch/odpt_BusstopPole.json",
+    "sha256": "ac2606700e38145eb2b4ac5163c3bfaa179e73835580f66c9ded112d0b3343a0",
+    "bytes": 5506523,
+    "current_match": true,
+    "october_match": false
+  },
+  {
+    "path": "./build/tokyo-osm-stage-20261127/pinned-refetch/odpt_BusroutePattern.json",
+    "sha256": "5d75ef81747cfcb13b2ae3e82201653d558d6757280b26ffca0916551ae5f4f0",
+    "bytes": 3120685,
+    "current_match": true,
+    "october_match": false
+  },
+  {
+    "path": "./build/tokyo-osm-stage-20261127/official/odpt_BusstopPole.json",
+    "sha256": "ac2606700e38145eb2b4ac5163c3bfaa179e73835580f66c9ded112d0b3343a0",
+    "bytes": 5506523,
+    "current_match": true,
+    "october_match": false
+  },
+  {
+    "path": "./build/tokyo-osm-stage-20261127/official/odpt_BusroutePattern.json",
+    "sha256": "5d75ef81747cfcb13b2ae3e82201653d558d6757280b26ffca0916551ae5f4f0",
+    "bytes": 3120685,
+    "current_match": true,
+    "october_match": false
+  },
+  {
+    "path": "./api/data/odpt_BusroutePattern.json",
+    "sha256": "fdab5530589f99305d2085947cd3b8d4760c5328300b271ad2fba1249bec1313",
+    "bytes": 5952772,
+    "current_match": false,
+    "october_match": false
+  },
+  {
+    "path": "./api/data/odpt_BusstopPole.json",
+    "sha256": "f398d8c12150905537eb9989819985f0a2c9ad9ec16865081c483c3b752c7408",
+    "bytes": 6827990,
+    "current_match": false,
+    "october_match": false
+  }
+]

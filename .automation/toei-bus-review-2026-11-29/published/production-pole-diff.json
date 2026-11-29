@@ -1,0 +1,51 @@
+{
+  "added": {},
+  "removed": {},
+  "changed": {
+    "odpt.BusstopPole:Toei.ShinagawaStationTakanawaguchi.606.5": {
+      "before": {
+        "lat": 35.629624,
+        "lon": 139.737187,
+        "name": "品川駅高輪口",
+        "name_en": "Shinagawa Sta. Takanawaguchi (Takanawa Exit)"
+      },
+      "after": {
+        "lat": 35.629296,
+        "lon": 139.737337,
+        "name": "品川駅高輪口",
+        "name_en": "Shinagawa Sta. Takanawaguchi (Takanawa Exit)"
+      },
+      "distance_m": 38.91
+    },
+    "odpt.BusstopPole:Toei.ShinagawaStationTakanawaguchi.606.6": {
+      "before": {
+        "lat": 35.629472,
+        "lon": 139.737148,
+        "name": "品川駅高輪口",
+        "name_en": "Shinagawa Sta. Takanawaguchi (Takanawa Exit)"
+      },
+      "after": {
+        "lat": 35.629432,
+        "lon": 139.737336,
+        "name": "品川駅高輪口",
+        "name_en": "Shinagawa Sta. Takanawaguchi (Takanawa Exit)"
+      },
+      "distance_m": 17.564
+    },
+    "odpt.BusstopPole:Toei.ShinagawaStationTakanawaguchi.606.7": {
+      "before": {
+        "lat": 35.629893,
+        "lon": 139.737243,
+        "name": "品川駅高輪口",
+        "name_en": "Shinagawa Sta. Takanawaguchi (Takanawa Exit)"
+      },
+      "after": {
+        "lat": 35.630406,
+        "lon": 139.737387,
+        "name": "品川駅高輪口",
+        "name_en": "Shinagawa Sta. Takanawaguchi (Takanawa Exit)"
+      },
+      "distance_m": 58.509
+    }
+  }
+}

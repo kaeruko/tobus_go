@@ -1,0 +1,26 @@
+[
+  {
+    "path": ".automation/toei-bus-review-2026-11-29/input/2026-11-27/odpt_BusroutePattern.json",
+    "expected": "5d75ef81747cfcb13b2ae3e82201653d558d6757280b26ffca0916551ae5f4f0",
+    "actual": "5d75ef81747cfcb13b2ae3e82201653d558d6757280b26ffca0916551ae5f4f0",
+    "ok": true
+  },
+  {
+    "path": ".automation/toei-bus-review-2026-11-29/input/2026-11-27/odpt_BusstopPole.json",
+    "expected": "ac2606700e38145eb2b4ac5163c3bfaa179e73835580f66c9ded112d0b3343a0",
+    "actual": "ac2606700e38145eb2b4ac5163c3bfaa179e73835580f66c9ded112d0b3343a0",
+    "ok": true
+  },
+  {
+    "path": ".automation/toei-bus-review-2026-11-29/input/2026-11-27/ToeiBus-GTFS.zip",
+    "expected": "5928ac943679228c271458598a3b8644d15e5ac8cb3e3075310ffec88f26f4b8",
+    "actual": "5928ac943679228c271458598a3b8644d15e5ac8cb3e3075310ffec88f26f4b8",
+    "ok": true
+  },
+  {
+    "path": ".automation/toei-bus-review-2026-11-29/input/2026-11-22/ToeiBus-GTFS.zip",
+    "expected": "5323838039242bcb660457bab9217fe4460b0a128584a1e0bfccf3112cf7bff5",
+    "actual": "5323838039242bcb660457bab9217fe4460b0a128584a1e0bfccf3112cf7bff5",
+    "ok": true
+  }
+]
