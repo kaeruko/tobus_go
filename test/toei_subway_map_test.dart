@@ -17,6 +17,11 @@ void main() {
     return ToeiSubwayMapData.parse(json);
   }
 
+  late ToeiSubwayMapData widgetFixture;
+  setUpAll(() async {
+    widgetFixture = await loadVerifiedMap();
+  });
+
   test('four lines, all 106 numbered stations, validated in order', () async {
     final map = await loadVerifiedMap();
     expect(map.lines.map((line) => line.code), ['A', 'I', 'S', 'E']);
@@ -83,12 +88,11 @@ void main() {
   });
 
   testWidgets('zoomable full map and individual line selection', (tester) async {
-    final verified = await loadVerifiedMap();
     await tester.pumpWidget(MaterialApp(
       locale: const Locale('ja'),
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
-      home: ToeiSubwayMapPage(initialData: verified),
+      home: ToeiSubwayMapPage(initialData: widgetFixture),
     ));
     await tester.pumpAndSettle();
     expect(find.text('都営地下鉄路線図'), findsOneWidget);
