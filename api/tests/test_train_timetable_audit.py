@@ -135,6 +135,14 @@ class OfficialRailAuditTest(unittest.TestCase):
             self.assertEqual({row["operator"] for row in report},
                              {"toei_subway", "tokyo_metro"})
             self.assertTrue(all(row["station_pairs"] > 0 for row in report))
+            self.assertTrue(all(row["verified_departures"] > 0 for row in report))
+            with self.assertRaisesRegex(
+                AssertionError, "incomplete route coverage"
+            ):
+                audit_sources(
+                    manager, graph, toei_path, gtfs, [date(2026, 9, 24)],
+                    required_operator_routes={"toei_subway": 4, "tokyo_metro": 9},
+                )
             original = manager.train_patterns_weekday[A][0]["dep"]
             manager.train_patterns_weekday[A][0]["dep"] = original + 1
             with self.assertRaisesRegex(
