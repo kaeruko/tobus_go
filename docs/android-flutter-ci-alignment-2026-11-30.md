@@ -1,5 +1,7 @@
 # AndroidビルドのFlutter SDK整合性確認
 
+後続作業で通常のPowerShell向け永続設定とビルド前検査を実装した。現在の設定・再検証結果は [PowerShell向けSDK設定の報告](android-powershell-toolchain-2026-11-30.md) を参照。以下は隔離環境での初回検証と当時の提案を記録したものである。
+
 main `4a3fa860c6c570f4a6e4d8c6741da1ab0d28f954` を隔離コピーし、既存 `scripts/build_aab.ps1 -City tokyo` でrelease AAB生成に成功した。元の作業フォルダではclean/pub get/buildを実行しておらず、Android由来8ファイルの差分、既存18ファイルのステージ、OSM成果物を維持した。
 
 | 項目 | 既存環境 | 再検証環境 |

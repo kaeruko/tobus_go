@@ -35,6 +35,10 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+. (Join-Path $PSScriptRoot 'android_build_toolchain.ps1')
+$toolchain = Assert-AndroidBuildToolchain -ExpectedFlutterVersion '3.47.9' -ExpectedJavaMajor 17
+$flutterExecutable = $toolchain.FlutterCommand
+
 # Validation artifacts are CI-only and must never request production ads.
 if ($ValidationOnly -and $GitHubRelease) {
     throw 'ValidationOnly and GitHubRelease are mutually exclusive.'
@@ -77,10 +81,6 @@ function Assert-LastExitCode {
     if ($LASTEXITCODE -ne 0) {
         throw "$CommandName failed with exit code $LASTEXITCODE."
     }
-}
-
-if (-not (Get-Command flutter -ErrorAction SilentlyContinue)) {
-    throw 'Required command was not found: flutter'
 }
 
 if ([string]::IsNullOrWhiteSpace($env:GOOGLE_MAPS_ANDROID_API_KEY)) {
@@ -130,16 +130,16 @@ Write-Host "Output     : $aabPath"
 
 Push-Location $repoRoot
 try {
-    flutter clean
+    & $flutterExecutable clean
     Assert-LastExitCode 'flutter clean'
 
-    flutter pub get
+    & $flutterExecutable pub get
     Assert-LastExitCode 'flutter pub get'
 
-    flutter analyze --no-fatal-infos --no-fatal-warnings
+    & $flutterExecutable analyze --no-fatal-infos --no-fatal-warnings
     Assert-LastExitCode 'flutter analyze'
 
-    flutter build appbundle `
+    & $flutterExecutable build appbundle `
         --release `
         --flavor $City `
         --dart-define="APP_CITY=$City" `
