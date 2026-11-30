@@ -15,6 +15,8 @@ sys.path.insert(0, str(ROOT / 'api'))
 from display_walk_geometry import DisplayWalkGeometry, load_network
 from benchmarks.osm_facility_batch_2026_11_30.review_catalog import INPUTS, inspect, prepare_candidates
 from benchmarks.osm_facility_batch_2026_11_30.review_batch import road_probes
+from benchmarks.osm_facility_batch_2026_11_30.recover_held import audit_held
+from benchmarks.osm_facility_batch_2026_11_30.restore_candidates import restore_candidates
 from benchmarks.osm_facility_batch_2026_11_30.verify_review_policy import NETWORK_SHA, INPUTS as REVIEW_INPUTS
 
 
@@ -29,6 +31,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for key in (*INPUTS, 'network', 'review', 'output'):
         parser.add_argument('--' + key, type=Path, required=True)
+    parser.add_argument('--restore-corroborated', action='store_true')
     args = parser.parse_args()
     if args.output.exists():
         parser.error('use new output')
@@ -42,6 +45,13 @@ def main():
         raise ValueError('inventory source mismatch')
     partitions = inspect(**inputs)
     candidates, aliases = prepare_candidates(partitions, inputs['inventory'], inputs['manifest'])
+    reviewed = {filename: read(args.review / filename, digest)
+                for filename, digest in REVIEW_INPUTS.items()}
+    additions = []
+    if args.restore_corroborated:
+        recovered = audit_held(**inputs, bus=reviewed['bus-comparison.json'],
+                               road=reviewed['road-probe-comparison.json'])
+        candidates, additions = restore_candidates(candidates, recovered, inputs['manifest'])
     baseline = DisplayWalkGeometry(net)
     trial = DisplayWalkGeometry(net)
     # In-memory, benchmark-only identity map: no versioned artifact or public ID.
@@ -52,10 +62,10 @@ def main():
     }
     by_source = defaultdict(list)
     for p in candidates:
-        by_source[p['source_id']].append(p)
+        for source in {p['source_id'], *p.get('recovered_source_ids', [])}:
+            by_source[source].append(p)
     original = {g['id']: g for g in inputs['manifest']['groups']}
-    old_rows = [r for filename, digest in REVIEW_INPUTS.items()
-                for r in read(args.review / filename, digest)]
+    old_rows = [r for file_rows in reviewed.values() for r in file_rows]
     rows, tested = [], set()
     for index, r in enumerate(old_rows):
         reverse = bool(r.get('start_facility_id'))
@@ -110,7 +120,7 @@ def main():
                    extra_status=dict(Counter(r['status'] for r in extra)), production_ready=False)
     with args.output.open('x', encoding='utf8') as f:
         json.dump(dict(summary=summary, candidates=candidates, aliases=aliases,
-                       rows=rows, extra=extra), f, ensure_ascii=False, indent=2)
+                       rows=rows, extra=extra, recovered=additions), f, ensure_ascii=False, indent=2)
     print(json.dumps(summary, ensure_ascii=False))
 
 
