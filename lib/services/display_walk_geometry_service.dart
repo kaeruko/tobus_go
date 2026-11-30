@@ -13,6 +13,8 @@ class DisplayWalkLine {
   final List<LatLng>? points;
   const DisplayWalkLine(this.status, [this.points]);
   bool get available => status == 'available' && points != null;
+  bool get resolved =>
+      available || (status == 'same_ground_node' && points?.length == 1);
 }
 
 typedef DisplayWalkFacilitySelection = ({String? startId, String? endId});
@@ -102,7 +104,7 @@ class DisplayWalkGeometryService {
     ]);
     final joined = <LatLng>[];
     for (final leg in legs) {
-      if (!leg.available) return DisplayWalkLine(leg.status);
+      if (!leg.resolved) return DisplayWalkLine(leg.status);
       final line = leg.points!;
       // Do not invent a connector across different projections/map versions.
       if (joined.isNotEmpty && joined.last != line.first) {
@@ -110,7 +112,10 @@ class DisplayWalkGeometryService {
       }
       joined.addAll(joined.isEmpty ? line : line.skip(1));
     }
-    return DisplayWalkLine('available', List.unmodifiable(joined));
+    return DisplayWalkLine(
+      joined.length == 1 ? 'same_ground_node' : 'available',
+      List.unmodifiable(joined),
+    );
   }
 
   Future<List<DisplayWalkFacility>> getFacilities() async {
@@ -176,7 +181,7 @@ class DisplayWalkGeometryService {
           expectedErrorStatuses: {422, 503},
         );
         final status = json['status'];
-        if (status == 'available') {
+        if (status == 'available' || status == 'same_ground_node') {
           if (json['source'] != 'openstreetmap') {
             throw const FormatException('Unverified walking geometry source');
           }
@@ -196,12 +201,50 @@ class DisplayWalkGeometryService {
               }
             }
           }
-          final segment = RouteMapSegment.fromJson({
-            'kind': 'walk',
-            'source': 'openstreetmap',
-            'points': json['points'],
-          });
-          result = DisplayWalkLine('available', segment.points);
+          if (status == 'same_ground_node') {
+            if ((startFacilityId == null) == (endFacilityId == null)) {
+              throw const FormatException('Expected one selected station');
+            }
+            final access = json['endpoint_access'] as List;
+            final facility = access[startFacilityId != null ? 0 : 1];
+            final ordinary = access[startFacilityId != null ? 1 : 0];
+            final raw = json['points'];
+            if (facility is! Map ||
+                facility['kind'] != 'reviewed_facility_entrance' ||
+                facility['osm_node_id'] is! int ||
+                (facility['osm_node_id'] as int) <= 0 ||
+                ordinary is! Map ||
+                ordinary['kind'] != 'ground_projection' ||
+                raw is! List ||
+                raw.length != 1) {
+              throw const FormatException('Invalid shared ground node');
+            }
+            final point = raw.single;
+            if (point is! List ||
+                point.length != 2 ||
+                point[0] is! num ||
+                point[1] is! num) {
+              throw const FormatException('Invalid shared ground coordinate');
+            }
+            final lat = (point[0] as num).toDouble();
+            final lon = (point[1] as num).toDouble();
+            if (!lat.isFinite || !lon.isFinite ||
+                lat.abs() > 90 || lon.abs() > 180 ||
+                (lat == 0 && lon == 0)) {
+              throw const FormatException('Invalid shared ground coordinate');
+            }
+            result = DisplayWalkLine(
+              'same_ground_node',
+              List.unmodifiable([LatLng(lat, lon)]),
+            );
+          } else {
+            final segment = RouteMapSegment.fromJson({
+              'kind': 'walk',
+              'source': 'openstreetmap',
+              'points': json['points'],
+            });
+            result = DisplayWalkLine('available', segment.points);
+          }
         } else if (const {
           'outside_coverage',
           'no_ground_match',
@@ -217,7 +260,7 @@ class DisplayWalkGeometryService {
         result = const DisplayWalkLine('unavailable');
       }
       _cache[key] = (
-        DateTime.now().add(Duration(seconds: result.available ? 300 : 15)),
+        DateTime.now().add(Duration(seconds: result.resolved ? 300 : 15)),
         result,
       );
       while (_cache.length > 256) {

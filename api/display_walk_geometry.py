@@ -11,7 +11,7 @@ from collections.abc import Mapping
 from functools import lru_cache
 from pathlib import Path
 
-from tokyo_osm_walk import CREDIT, CREDIT_URL, RECORD, inside, routes, snap
+from tokyo_osm_walk import CREDIT, CREDIT_URL, RECORD, _snap_identity, inside, routes, snap
 from walking_access import haversine_m
 from display_walk_facilities import GROUP_SCHEMAS, OBJECT_SCHEMA, ReviewedFacilityAccess, validate_manifest, validate_entrances
 
@@ -115,6 +115,28 @@ class DisplayWalkGeometry:
             return self.ground_network
         return self.network
 
+    def _same_ground_node(self, starts, ends, start_facility_id, end_facility_id):
+        """A shared graph node is a point, not an inferred walking line."""
+        if (start_facility_id is None) == (end_facility_id is None):
+            return None
+        facility_side = starts if start_facility_id is not None else ends
+        ordinary_side = ends if start_facility_id is not None else starts
+        if len(ordinary_side) != 1:
+            return None
+        ordinary, ordinary_access = ordinary_side[0]
+        if ordinary_access['kind'] != 'ground_projection':
+            return None
+        identity = _snap_identity(ordinary)
+        if len(identity) != 1:
+            return None
+        for entrance, access in facility_side:
+            if (access['osm_node_id'] == identity[0] and entrance.foot == ordinary.foot
+                    and _snap_identity(entrance) == identity):
+                if start_facility_id is not None:
+                    return entrance, ordinary, access, ordinary_access
+                return ordinary, entrance, ordinary_access, access
+        return None
+
     def _route(self, start, end, start_facility_id=None, end_facility_id=None):
         result = dict(schema=SCHEMA, status='no_walkable_connection',
                       source='openstreetmap', attribution=CREDIT,
@@ -164,6 +186,16 @@ class DisplayWalkGeometry:
                 result['endpoint_offsets_m'] = [
                     haversine_m(*start, *a.foot), haversine_m(*end, *b.foot)]
                 result['endpoint_access'] = [start_access, end_access]
+        else:
+            # No second search or altered snap. A zero-length mapped segment is
+            # explicitly distinct from a successful nonzero walking polyline.
+            shared = self._same_ground_node(starts, ends, start_facility_id, end_facility_id)
+            if shared is not None:
+                a, b, start_access, end_access = shared
+                result.update(status='same_ground_node', points=[a.foot],
+                              endpoint_offsets_m=[haversine_m(*start, *a.foot),
+                                                  haversine_m(*end, *b.foot)],
+                              endpoint_access=[start_access, end_access])
         return json.dumps(result)
 
     def _access(self, point, facility_id=None):

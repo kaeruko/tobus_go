@@ -12,9 +12,9 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'api'))
-from display_walk_geometry import DisplayWalkGeometry, load_network
+from display_walk_geometry import load_network
 from benchmarks.osm_facility_batch_2026_11_30.review_catalog import INPUTS, inspect, prepare_candidates
-from benchmarks.osm_facility_batch_2026_11_30.review_batch import road_probes
+from benchmarks.osm_facility_batch_2026_11_30.review_batch import HistoricalGeometryTrial, road_probes
 from benchmarks.osm_facility_batch_2026_11_30.recover_held import audit_held
 from benchmarks.osm_facility_batch_2026_11_30.restore_candidates import restore_candidates
 from benchmarks.osm_facility_batch_2026_11_30.verify_review_policy import NETWORK_SHA, INPUTS as REVIEW_INPUTS
@@ -52,8 +52,8 @@ def main():
         recovered = audit_held(**inputs, bus=reviewed['bus-comparison.json'],
                                road=reviewed['road-probe-comparison.json'])
         candidates, additions = restore_candidates(candidates, recovered, inputs['manifest'])
-    baseline = DisplayWalkGeometry(net)
-    trial = DisplayWalkGeometry(net)
+    baseline = HistoricalGeometryTrial(net)
+    trial = HistoricalGeometryTrial(net)
     # In-memory, benchmark-only identity map: no versioned artifact or public ID.
     trial.facilities.groups = {
         p['key']: dict(id=p['key'], name=p['label'], station_points=p['station_points'],

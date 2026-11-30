@@ -118,6 +118,36 @@ void main() {
     },
   );
 
+  test('shared ground node is resolved without a drawable line', () async {
+    const group = 'osm-stop-area-group-99';
+    final body = {
+      'status': 'same_ground_node',
+      'source': 'openstreetmap',
+      'points': [[35, 139]],
+      'endpoint_access': [
+        {'kind': 'ground_projection'},
+        {
+          'kind': 'reviewed_facility_entrance',
+          'facility_id': group,
+          'osm_node_id': 1,
+        },
+      ],
+    };
+    ApiClient.httpClient = MockClient(
+      (_) async => http.Response(jsonEncode(body), 200),
+    );
+    final service = DisplayWalkGeometryService();
+    final line = await service.getThrough([a, b], endFacilityId: group);
+    expect(line.resolved, isTrue);
+    expect(line.available, isFalse);
+    expect(line.status, 'same_ground_node');
+    expect(line.points, [a]);
+    final unselected = await service.get(a, b);
+    expect(unselected.resolved, isFalse);
+    final wrong = await service.get(a, b, endFacilityId: 'osm-way-99');
+    expect(wrong.resolved, isFalse);
+  });
+
   test(
     'multi-edge station selection applies only at the outer endpoints',
     () async {

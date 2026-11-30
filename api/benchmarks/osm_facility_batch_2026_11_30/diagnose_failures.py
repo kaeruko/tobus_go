@@ -14,7 +14,8 @@ import sys
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'api'))
 
-from display_walk_geometry import DisplayWalkGeometry, MAX_DISPLAY_METERS, load_network
+from display_walk_geometry import MAX_DISPLAY_METERS, load_network
+from benchmarks.osm_facility_batch_2026_11_30.review_batch import HistoricalGeometryTrial
 from tokyo_osm_walk import SNAP_M, _snap_identity, cell, nearby_cells, project, routes, snap, unpack_tile
 
 NETWORK_SHA = 'faed6039f01912e7a91be5f38f4c27b48abbc56886d139eb81a5696c1114e66e'
@@ -138,7 +139,7 @@ def main():
             raise ValueError(f'review checksum mismatch: {name}')
         failed.extend(row for row in json.loads(raw)
                       if row['existing_pedestrian']['status'] != 'available')
-    service = DisplayWalkGeometry(load_network(args.network, NETWORK_SHA))
+    service = HistoricalGeometryTrial(load_network(args.network, NETWORK_SHA))
     results = [investigate(service, row) for row in failed]
     report = dict(cases=len(results), categories=dict(Counter(r['category'] for r in results)),
                   with_alternate_strict_candidate=sum(bool(r.get('alternate_strict_candidates'))

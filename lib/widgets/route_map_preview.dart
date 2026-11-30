@@ -252,7 +252,7 @@ class _RouteMapPreviewState extends State<RouteMapPreview> {
     final markers = <Marker>{};
     for (final entry in _walkController.selections.entries) {
       final line = _walkLines[entry.key];
-      if (line?.available != true) continue;
+      if (line?.resolved != true) continue;
       for (final side in [
         (id: entry.value.startId, name: 'start', point: line!.points!.first),
         (id: entry.value.endId, name: 'end', point: line.points!.last),
@@ -458,8 +458,8 @@ class _RouteMapPreviewState extends State<RouteMapPreview> {
     if (pending.any((e) => !_walkLines.containsKey(e.key))) {
       return l10n.walkGeometryLoading;
     }
-    if (pending.any((e) => _walkLines[e.key]?.available != true)) {
-      return _walkLines.values.any((line) => line.available) ||
+    if (pending.any((e) => _walkLines[e.key]?.resolved != true)) {
+      return _walkLines.values.any((line) => line.resolved) ||
               geometry.any(
                 (s) => s.kind == 'walk' && s.source == 'openstreetmap',
               )

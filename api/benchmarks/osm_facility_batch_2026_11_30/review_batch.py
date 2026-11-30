@@ -36,14 +36,21 @@ def write(path, value):
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding='utf8')
 
 
-class GroundOnlyFacilityTrial(DisplayWalkGeometry):
+class HistoricalGeometryTrial(DisplayWalkGeometry):
+    """Preserve the pre-shared-node comparison contract."""
+
+    def _same_ground_node(self, starts, ends, start_facility_id, end_facility_id):
+        return None
+
+
+class GroundOnlyFacilityTrial(HistoricalGeometryTrial):
     """Frozen historical ground-only policy for independent replay."""
 
     def _routing_network(self, *, facility_route, explicit_facility):
         return self.ground_network if facility_route else self.network
 
 
-class ExistingPedestrianGraphTrial(DisplayWalkGeometry):
+class ExistingPedestrianGraphTrial(HistoricalGeometryTrial):
     """Independent alternative: retain legacy ground anchoring, use all walk edges."""
 
     def _routing_network(self, *, facility_route, explicit_facility):

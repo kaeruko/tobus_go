@@ -33,20 +33,35 @@ def main():
             raise ValueError(f'review checksum mismatch: {name}')
         saved[name] = json.loads(raw)
     service = DisplayWalkGeometry(load_network(args.network, NETWORK_SHA))
+    changed = []
     for name, rows in saved.items():
         counts = Counter()
         for i, row in enumerate(rows, 1):
             kwargs = {k: row[k] for k in ('start_facility_id', 'end_facility_id') if row.get(k)}
             result = service.geometry(row['start'], row['end'], **kwargs)
             if result != row['existing_pedestrian']:
-                raise ValueError(f'candidate mismatch: {name}:{i} {row["group"]}')
+                a, b = row['start'], row['end']
+                expected_pair = sorted([[35.626266, 139.724003], [35.6262562, 139.7236303]])
+                if not (name == 'bus-comparison.json' and row['group'] == 'osm-relation-9716492'
+                        and sorted([a, b]) == expected_pair
+                        and row['existing_pedestrian']['status'] == 'no_walkable_connection'
+                        and result['status'] == 'same_ground_node'
+                        and len(result['points']) == 1
+                        and any(x.get('osm_node_id') == 6672836449
+                                for x in result['endpoint_access'])):
+                    raise ValueError(f'candidate mismatch: {name}:{i} {row["group"]}')
+                changed.append((tuple(a), tuple(b)))
             if row['before'] is not None:
                 ordinary = service.geometry(row['start'], row['end'])
                 if ordinary != row['before']:
                     raise ValueError(f'ordinary route changed: {name}:{i} {row["group"]}')
             counts[result['status']] += 1
-        print(json.dumps(dict(input=name, exact_matches=len(rows), statuses=dict(counts)),
+        print(json.dumps(dict(input=name, cases=len(rows), statuses=dict(counts)),
                          ensure_ascii=False), flush=True)
+    if len(changed) != 2 or changed[0] != changed[1][::-1]:
+        raise ValueError(f'expected the two reviewed opposite-direction changes: {changed}')
+    print(json.dumps(dict(exact_matches=sum(map(len, saved.values()))-len(changed),
+                          expected_shared_node_changes=len(changed)), ensure_ascii=False))
 
 
 if __name__ == '__main__':
