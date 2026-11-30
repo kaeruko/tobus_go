@@ -36,12 +36,20 @@ def write(path, value):
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding='utf8')
 
 
-class ExistingPedestrianGraphTrial(DisplayWalkGeometry):
-    """Benchmark-only, explicitly selected alternative policy; no retries."""
+class GroundOnlyFacilityTrial(DisplayWalkGeometry):
+    """Frozen historical ground-only policy for independent replay."""
 
-    def __init__(self, network):
-        super().__init__(network)
-        self.ground_network = network
+    def _routing_network(self, *, facility_route, explicit_facility):
+        return self.ground_network if facility_route else self.network
+
+
+class ExistingPedestrianGraphTrial(DisplayWalkGeometry):
+    """Independent alternative: retain legacy ground anchoring, use all walk edges."""
+
+    def _routing_network(self, *, facility_route, explicit_facility):
+        return self.network if explicit_facility else super()._routing_network(
+            facility_route=facility_route, explicit_facility=explicit_facility,
+        )
 
 
 def segment_matches(network, a, b):
@@ -192,7 +200,7 @@ def main():
     network = load_network(args.network, args.network_sha256)
     if network['source']['sha256'] != args.pbf_sha256:
         raise ValueError('network and PBF source mismatch')
-    ground = DisplayWalkGeometry(network)
+    ground = GroundOnlyFacilityTrial(network)
     existing = ExistingPedestrianGraphTrial(network)
     rows = read(args.rows)
     facility_results = read(args.facility_results)

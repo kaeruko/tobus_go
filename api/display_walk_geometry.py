@@ -107,6 +107,14 @@ class DisplayWalkGeometry:
                 self.facilities.explicit_group(group_id)
         return json.loads(self._cached(tuple(start), tuple(end), start_facility_id, end_facility_id))
 
+    def _routing_network(self, *, facility_route, explicit_facility):
+        # Explicitly selected station access uses the same directed walking
+        # network as ordinary display. Entrance anchors remain ground-only.
+        # Preserve legacy automatic polygon access and coordinate behavior.
+        if facility_route and not explicit_facility:
+            return self.ground_network
+        return self.network
+
     def _route(self, start, end, start_facility_id=None, end_facility_id=None):
         result = dict(schema=SCHEMA, status='no_walkable_connection',
                       source='openstreetmap', attribution=CREDIT,
@@ -124,11 +132,14 @@ class DisplayWalkGeometry:
             return json.dumps(result)
         targets = {i: anchor for i, (anchor, _) in enumerate(ends)}
         facility_route = start_facility is not None or end_facility is not None
-        route_network = self.ground_network if facility_route else self.network
+        route_network = self._routing_network(
+            facility_route=facility_route,
+            explicit_facility=start_facility_id is not None or end_facility_id is not None,
+        )
         best = None
         for i, (a, start_access) in enumerate(starts):
-            # A ground entrance does not certify the remaining path's level.
-            # No retry with the all-level view if this explicit policy fails.
+            # One policy per request. No retry, invented connectors, or
+            # relaxation of ground entrance / ordinary endpoint anchoring.
             found = routes(route_network, a, targets, MAX_DISPLAY_METERS)
             for j, (distance, points) in found.items():
                 b, end_access = ends[j]

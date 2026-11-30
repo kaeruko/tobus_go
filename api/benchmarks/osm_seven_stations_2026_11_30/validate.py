@@ -18,7 +18,8 @@ import time
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'api'))
 sys.path.insert(0, str(ROOT / 'api/benchmarks/osm_display_ground_2026_11_30'))
-from display_walk_geometry import DisplayWalkGeometry, load_network
+from display_walk_geometry import load_network
+from benchmarks.osm_facility_batch_2026_11_30.review_batch import GroundOnlyFacilityTrial
 from walking_access import haversine_m
 from validate import ground_audit
 
@@ -50,7 +51,7 @@ def main():
         started = time.perf_counter()
         net = load_network(a.candidate, a.candidate_sha256)
         loaded = time.perf_counter()
-        service = DisplayWalkGeometry(net)
+        service = GroundOnlyFacilityTrial(net)
         options = {} if a.profile == 'coordinate' else dict(end_facility_id=a.profile)
         first = service.geometry(a.bus, a.point, **options)
         finished = time.perf_counter()
@@ -70,7 +71,7 @@ def main():
     net = load_network(a.candidate, a.candidate_sha256)
     if oldnet['tiles'] != net['tiles'] or oldnet['source'] != net['source']:
         raise ValueError('OSM source tiles changed')
-    before, after = DisplayWalkGeometry(oldnet), DisplayWalkGeometry(net)
+    before, after = GroundOnlyFacilityTrial(oldnet), GroundOnlyFacilityTrial(net)
     coverage = read(a.coverage)['points']
     buses = [r for r in coverage if r['id'].startswith('odpt.BusstopPole:')]
     rows, summary, profiles = [], [], []

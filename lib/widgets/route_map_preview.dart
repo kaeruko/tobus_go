@@ -110,7 +110,7 @@ class _RouteMapPreviewState extends State<RouteMapPreview> {
           context: context,
           builder: (sheetContext) => CupertinoActionSheet(
             title: Text(l10n.stationGroundEntrances),
-            message: Text(l10n.walkGeometrySurfaceOnly),
+            message: Text(l10n.walkGeometryReference),
             actions: [
               for (var i = 0, walk = 0; i < geometry.length; i++)
                 if (geometry[i].kind == 'walk' &&
@@ -178,7 +178,7 @@ class _RouteMapPreviewState extends State<RouteMapPreview> {
             Text(
               facilities.isEmpty
                   ? l10n.noReviewedStation
-                  : l10n.walkGeometrySurfaceOnly,
+                  : l10n.walkGeometryReference,
             ),
             CupertinoButton(
               padding: EdgeInsets.zero,
@@ -466,7 +466,7 @@ class _RouteMapPreviewState extends State<RouteMapPreview> {
           ? l10n.partialWalkGeometry
           : l10n.walkGeometryUnavailable;
     }
-    return l10n.walkGeometrySurfaceOnly;
+    return l10n.walkGeometryReference;
   }
 
   Widget _toolbar(AppLocalizations l10n, LatLng center, double zoom) {

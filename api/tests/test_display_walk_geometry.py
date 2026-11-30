@@ -267,6 +267,39 @@ class DisplayGeometryTest(unittest.TestCase):
             self.assertEqual(result['status'], 'no_walkable_connection')
             self.assertNotIn('points', result)
 
+    def test_explicit_facility_can_use_mapped_nonground_walk_edges(self):
+        nodes = {1: (35, 139), 2: (35, 139.001), 3: (35.001, 139.001),
+                 4: (35.001, 139.002)}
+        edges = [(1, 2, 3, True), (2, 3, 1, False), (3, 4, 3, True)]
+        net = network(nodes, edges)
+        net.update(bounds=[138.99, 34.99, 139.01, 35.01],
+                   source={'sha256': 'fixture-explicit-levels'})
+        gid = 'osm-stop-area-group-99'
+        center = (35.0004, 139.0002)
+        manifest = dict(schema='display_walk_facilities/v2',
+            osm_source_sha256=net['source']['sha256'], facilities=[], groups=[
+                dict(id=gid, osm_relation=99, name='Reviewed station',
+                     request_radius_m=500, evidence_url='https://example.org/group',
+                     station_points=[dict(node=9, point=list(center),
+                                          evidence_url='https://example.org/station')],
+                     entrances=[dict(node=1, point=list(nodes[1]),
+                                     evidence_url='https://example.org/entrance')])])
+        service = DisplayWalkGeometry(dict(net, facilities=manifest))
+        ordinary = DisplayWalkGeometry(net)
+        result = service.geometry(center, nodes[4], start_facility_id=gid)
+        self.assertEqual(result['status'], 'available')
+        self.assertEqual(result['points'], [list(nodes[i]) for i in (1, 2, 3, 4)])
+        self.assertEqual(result['endpoint_access'][0]['osm_node_id'], 1)
+        self.assertEqual(service.geometry(nodes[4], center, end_facility_id=gid)['status'],
+                         'no_walkable_connection')
+        self.assertEqual(service.geometry(center, nodes[4]),
+                         ordinary.geometry(center, nodes[4]))
+        self.assertEqual(service.geometry(nodes[1], nodes[4]),
+                         ordinary.geometry(nodes[1], nodes[4]))
+        self.assertEqual(service.geometry(center, nodes[4], start_facility_id=gid,
+                                          end_facility_id=gid)['status'],
+                         'no_walkable_connection')
+
     def test_api_failures_and_nonfinite_input(self):
         app = FastAPI(); register_display_walk_routes(app)
         client = TestClient(app)

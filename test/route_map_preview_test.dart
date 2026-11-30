@@ -287,7 +287,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('一部の徒歩経路を取得できません。取得できた地上区間だけ表示しています。'), findsOneWidget);
+      expect(find.text('一部の徒歩経路を取得できません。取得できた区間だけ表示しています。'), findsOneWidget);
       expect(find.text('徒歩経路未取得：線は表示していません'), findsNothing);
       expect(
         tester.widget<GoogleMap>(find.byType(GoogleMap)).polylines,

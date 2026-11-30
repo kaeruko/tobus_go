@@ -21,7 +21,8 @@ ROOT=Path(__file__).resolve().parents[3]
 sys.path.insert(0,str(ROOT/'api'))
 sys.path.insert(0,str(ROOT/'api/benchmarks/osm_display_ground_2026_11_30'))
 from validate import ground_audit
-from display_walk_geometry import DisplayWalkGeometry,load_network
+from display_walk_geometry import load_network
+from benchmarks.osm_facility_batch_2026_11_30.review_batch import GroundOnlyFacilityTrial
 from walking_access import haversine_m
 from tokyo_osm_walk import snap
 
@@ -43,7 +44,7 @@ def main():
     oldnet=load_network(a.baseline,a.baseline_sha256)
     net=load_network(a.candidate/'network.json.gz',metadata['network_sha256'])
     assert oldnet['tiles']==net['tiles'] and oldnet['source']==net['source'],'source tiles changed'
-    before,after=DisplayWalkGeometry(oldnet),DisplayWalkGeometry(net)
+    before,after=GroundOnlyFacilityTrial(oldnet),GroundOnlyFacilityTrial(net)
     coverage=read(a.coverage)['points']
     buses=[r for r in coverage if r['id'].startswith('odpt.BusstopPole:')]
     connected=[b for b in buses if snap(oldnet,b['point']) is not None]
