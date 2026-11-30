@@ -13,7 +13,8 @@ from tokyo_osm_walk import Anchor, cell, inside, unpack_tile
 FACILITY_SCHEMA = 'display_walk_facilities/v1'
 GROUP_SCHEMA = 'display_walk_facilities/v2'
 OBJECT_SCHEMA = 'display_walk_facilities/v3'
-GROUP_SCHEMAS = {GROUP_SCHEMA, OBJECT_SCHEMA}
+PARTITION_SCHEMA = 'display_walk_facilities/v4'
+GROUP_SCHEMAS = {GROUP_SCHEMA, OBJECT_SCHEMA, PARTITION_SCHEMA}
 
 
 def _entries(entries, bounds):
@@ -112,16 +113,36 @@ def validate_manifest(network, manifest):
     if grouped:
         if not isinstance(manifest['groups'], list) or (not manifest['groups'] and manifest['schema'] == GROUP_SCHEMA):
             raise ValueError('station groups must be nonempty')
+        partition_areas = set()
+        partition_parents = set()
         for group in manifest['groups']:
-            object_group = manifest['schema'] == OBJECT_SCHEMA and isinstance(group, dict) and 'osm_object' in group
-            identity_keys = {'osm_object'} if object_group else {'osm_relation'}
+            partition = manifest['schema'] == PARTITION_SCHEMA and isinstance(group, dict) and 'osm_partition' in group
+            object_group = manifest['schema'] in {OBJECT_SCHEMA, PARTITION_SCHEMA} and isinstance(group, dict) and 'osm_object' in group
+            identity_keys = {'osm_partition'} if partition else {'osm_object'} if object_group else {'osm_relation'}
             if (not isinstance(group, dict)
                     or set(group) != {'id', 'name', 'evidence_url',
                                      'station_points', 'entrances', 'request_radius_m'} | identity_keys
                     or group['id'] in seen or not isinstance(group['name'], str) or not group['name'].strip()
                     or type(group['request_radius_m']) is not int or not 0 < group['request_radius_m'] <= 1500):
                 raise ValueError('invalid reviewed station group')
-            if object_group:
+            if partition:
+                obj = group['osm_partition']
+                if (not isinstance(obj, dict) or set(obj) != {'parent_relation', 'stop_area_ids'}
+                        or type(obj['parent_relation']) is not int or obj['parent_relation'] <= 0
+                        or not isinstance(obj['stop_area_ids'], list) or not obj['stop_area_ids']
+                        or any(type(x) is not int or x <= 0 for x in obj['stop_area_ids'])
+                        or obj['stop_area_ids'] != sorted(set(obj['stop_area_ids']))):
+                    raise ValueError('invalid explicit station partition')
+                parent, areas = obj['parent_relation'], obj['stop_area_ids']
+                expected = f'osm-station-partition-{parent}-' + '-'.join(map(str, areas))
+                keys = {(parent, area) for area in areas}
+                if (group['id'] != expected or len(expected) > 100
+                        or group['evidence_url'] != f'https://www.openstreetmap.org/relation/{parent}'
+                        or keys & partition_areas or parent in areas):
+                    raise ValueError('invalid or overlapping station partition identity')
+                partition_areas.update(keys)
+                partition_parents.add(parent)
+            elif object_group:
                 obj = group['osm_object']
                 if (not isinstance(obj, dict) or set(obj) != {'type', 'id'}
                         or obj['type'] not in {'node', 'way', 'relation'}
@@ -136,6 +157,9 @@ def validate_manifest(network, manifest):
             _evidence(group['evidence_url'])
             _entries(group['station_points'], network['bounds'])
             _entries(group['entrances'], network['bounds'])
+        if any(f'osm-relation-{p}' in seen or f'osm-stop-area-group-{p}' in seen
+               for p in partition_parents):
+            raise ValueError('unsplit parent cannot coexist with station partitions')
     for row in manifest['facilities']:
         if (not isinstance(row, dict)
                 or not {'id', 'polygon', 'evidence_url', 'entrances'} <= set(row)

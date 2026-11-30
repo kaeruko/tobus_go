@@ -29,6 +29,24 @@ void main() {
     },
   );
 
+  test('partition ids are explicit and respect request length', () {
+    final row = <String, dynamic>{
+      'id': 'osm-station-partition-123-456-789',
+      'name': 'Station A',
+      'request_radius_m': 500,
+      'entrance_points': [[35.0, 139.0]],
+    };
+    expect(DisplayWalkFacility.fromJson(row).id, row['id']);
+    for (final invalid in [
+      'osm-station-partition-123',
+      'osm-station-partition-123-0',
+      'osm-station-partition-123-${List.filled(30, '999').join('-')}',
+    ]) {
+      row['id'] = invalid;
+      expect(() => DisplayWalkFacility.fromJson(row), throwsFormatException);
+    }
+  });
+
   const a = LatLng(35, 139);
   const b = LatLng(35.001, 139.001);
   http.Response available() => http.Response(
