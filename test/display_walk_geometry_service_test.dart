@@ -51,6 +51,130 @@ void main() {
   });
 
   test(
+    'explicit station identity is in request and cache, and must be acknowledged',
+    () async {
+      final requests = <Uri>[];
+      const group = 'osm-stop-area-group-99';
+      ApiClient.httpClient = MockClient((request) async {
+        requests.add(request.url);
+        final selected = request.url.queryParameters['end_facility_id'];
+        if (selected == null) {
+          return http.Response('{"status":"no_ground_match"}', 200);
+        }
+        return http.Response(
+          jsonEncode({
+            'status': 'available',
+            'source': 'openstreetmap',
+            'points': [
+              [35, 139],
+              [35.0008, 139.0008],
+            ],
+            'endpoint_access': [
+              {'kind': 'ground_projection'},
+              {'facility_id': selected},
+            ],
+          }),
+          200,
+        );
+      });
+      final service = DisplayWalkGeometryService();
+      expect((await service.get(a, b)).status, 'no_ground_match');
+      final selected = await service.get(a, b, endFacilityId: group);
+      expect(selected.available, isTrue);
+      expect(selected.points!.last, isNot(b));
+      expect((await service.get(a, b)).status, 'no_ground_match');
+      expect(requests, hasLength(2));
+      expect(requests.last.queryParameters['end_facility_id'], group);
+      // An older server ignoring the selection may return a valid ordinary line.
+      // It must not be accepted as a verified station access result.
+      ApiClient.httpClient = MockClient((_) async => available());
+      expect(
+        (await DisplayWalkGeometryService().get(
+          a,
+          b,
+          endFacilityId: group,
+        )).available,
+        isFalse,
+      );
+    },
+  );
+
+  test(
+    'multi-edge station selection applies only at the outer endpoints',
+    () async {
+      const via = LatLng(35.002, 139.003);
+      final calls = <Map<String, String>>[];
+      ApiClient.httpClient = MockClient((request) async {
+        final q = request.url.queryParameters;
+        calls.add(q);
+        return http.Response(
+          jsonEncode({
+            'status': 'available',
+            'source': 'openstreetmap',
+            'points': [
+              [double.parse(q['start_lat']!), double.parse(q['start_lon']!)],
+              [double.parse(q['end_lat']!), double.parse(q['end_lon']!)],
+            ],
+            'endpoint_access': [
+              {'facility_id': q['start_facility_id']},
+              {'facility_id': q['end_facility_id']},
+            ],
+          }),
+          200,
+        );
+      });
+      final result = await DisplayWalkGeometryService().getThrough(
+        [a, via, b],
+        startFacilityId: 'osm-stop-area-group-98',
+        endFacilityId: 'osm-stop-area-group-99',
+      );
+      expect(result.points, [a, via, b]);
+      expect(calls[0]['start_facility_id'], 'osm-stop-area-group-98');
+      expect(calls[0].containsKey('end_facility_id'), isFalse);
+      expect(calls[1].containsKey('start_facility_id'), isFalse);
+      expect(calls[1]['end_facility_id'], 'osm-stop-area-group-99');
+    },
+  );
+
+  test(
+    'catalog suggestions require verified source and are not automatic selection',
+    () async {
+      ApiClient.httpClient = MockClient(
+        (_) async => http.Response(
+          jsonEncode({
+            'schema': 'display_walk_facilities_catalog/v1',
+            'source': 'openstreetmap',
+            'groups': [
+              {
+                'id': 'osm-stop-area-group-99',
+                'name': 'Test station',
+                'entrance_points': [
+                  [35, 139],
+                ],
+                'request_radius_m': 500,
+              },
+            ],
+          }),
+          200,
+        ),
+      );
+      final catalog = await DisplayWalkGeometryService().getFacilities();
+      expect(catalog.single.canSelectAt(a), isTrue);
+      expect(catalog.single.canSelectAt(const LatLng(36, 140)), isFalse);
+      ApiClient.httpClient = MockClient(
+        (_) async => http.Response(
+          '{"schema":"unknown","source":"google","groups":[]}',
+          200,
+        ),
+      );
+      await expectLater(
+        DisplayWalkGeometryService().getFacilities(),
+        throwsFormatException,
+      );
+    },
+  );
+
+  test(
     'HTTP failure is explicit and short-lived negative cache is shared',
     () async {
       var requests = 0;

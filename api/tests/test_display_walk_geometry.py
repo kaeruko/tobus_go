@@ -168,6 +168,105 @@ class DisplayGeometryTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 load_network(path, '0' * 64)
 
+    def test_explicit_entrance_priority_avoids_disconnected_strict_fragment(self):
+        net = network({1: (35, 139), 2: (35, 139.001), 3: (35.001, 139.001),
+                       4: (35.0005, 139.0003), 5: (35.0005, 139.0006)},
+                      [(1, 2, 3, True), (2, 3, 3, True), (4, 5, 3, True)])
+        net['bounds'] = [138.99, 34.99, 139.01, 35.01]
+        net['source']['sha256'] = 'fixture-priority'
+        manifest = dict(schema='display_walk_facilities/v1',
+            osm_source_sha256=net['source']['sha256'], facilities=[dict(
+                id='reviewed-building',
+                polygon=[[35, 139], [35, 139.0008], [35.0008, 139.0008],
+                         [35.0008, 139], [35, 139]],
+                evidence_url='https://example.org/building',
+                entrances=[dict(node=1, point=[35, 139],
+                                evidence_url='https://example.org/entrance')])])
+        center, target = (35.0005, 139.0004), (35.001, 139.001)
+        legacy = DisplayWalkGeometry(dict(net, facilities=manifest))
+        self.assertEqual(legacy.geometry(center, target)['status'], 'no_walkable_connection')
+        manifest['facilities'][0]['access_policy'] = 'reviewed_entrances'
+        manifest['facilities'][0]['priority_points'] = [dict(node=6, point=list(center),
+            evidence_url='https://example.org/station-symbol')]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'priority.json.gz'
+            digest = write_network(net, path, facilities=manifest)
+            service = DisplayWalkGeometry(load_network(path, digest))
+            for a, b, index in ((center, target, 0), (target, center, 1)):
+                result = service.geometry(a, b)
+                self.assertEqual(result['status'], 'available')
+                self.assertEqual(result['endpoint_access'][index]['osm_node_id'], 1)
+                self.assertNotIn(list(center), result['points'])
+            # Do not turn unknown indoor movement into a ground detour.
+            self.assertEqual(service.geometry(center, (35.0005, 139.0005))['status'],
+                             'no_walkable_connection')
+            # Every endpoint outside the reviewed area retains its old geometry.
+            a, b = (35, 139.0009), target
+            self.assertEqual(service.geometry(a, b), DisplayWalkGeometry(net).geometry(a, b))
+            # Nearby points and another operator's actual entrance inside the
+            # polygon retain strict projection, even a few metres away.
+            other = (35.0005, 139.00045)
+            self.assertEqual(service.geometry(other, target), DisplayWalkGeometry(net).geometry(other, target))
+        overlap = copy.deepcopy(manifest['facilities'][0])
+        overlap.pop('access_policy')
+        overlap.pop('priority_points')
+        overlap['id'] = 'another-building'
+        manifest['facilities'].append(overlap)
+        ambiguous = DisplayWalkGeometry(dict(net, facilities=manifest))
+        self.assertEqual(ambiguous.geometry(center, target)['status'], 'no_ground_match')
+        manifest['facilities'].pop()
+        for missing in ('priority_points', 'access_policy'):
+            invalid_manifest = copy.deepcopy(manifest)
+            invalid_manifest['facilities'][0].pop(missing)
+            with self.assertRaises(ValueError):
+                DisplayWalkGeometry(dict(net, facilities=invalid_manifest))
+        for point in ([], [35.004, 139.004], [float('nan'), 139]):
+            invalid_manifest = copy.deepcopy(manifest)
+            invalid_manifest['facilities'][0]['priority_points'][0]['point'] = point
+            with self.assertRaises(ValueError):
+                DisplayWalkGeometry(dict(net, facilities=invalid_manifest))
+        for invalid in ('ground_fallback', None, True):
+            manifest['facilities'][0]['access_policy'] = invalid
+            with self.assertRaises(ValueError):
+                DisplayWalkGeometry(dict(net, facilities=manifest))
+
+    def test_facility_paths_use_ground_edges_without_changing_ordinary_routes(self):
+        nodes = {1: (35, 139), 2: (35, 139.001), 3: (35.001, 139.001),
+                 4: (35.001, 139.002), 5: (35, 139.002)}
+        edges = [(1, 2, 3, True), (2, 3, 3, False), (2, 5, 3, True),
+                 (5, 4, 3, True), (4, 3, 3, True)]
+        net = network(nodes, edges)
+        net['bounds'] = [138.99, 34.99, 139.01, 35.01]
+        net['source']['sha256'] = 'fixture-ground-policy'
+        manifest = dict(schema='display_walk_facilities/v1',
+            osm_source_sha256=net['source']['sha256'], facilities=[dict(
+                id='reviewed-facility',
+                polygon=[[35, 139], [35, 139.0006], [35.0006, 139.0006],
+                         [35.0006, 139], [35, 139]],
+                evidence_url='https://example.org/building',
+                entrances=[dict(node=1, point=[35, 139],
+                    evidence_url='https://example.org/entrance')])])
+        original = copy.deepcopy(net)
+        service = DisplayWalkGeometry(dict(net, facilities=manifest))
+        center, target = (35.0004, 139.0002), nodes[3]
+        forward = service.geometry(center, target)
+        self.assertEqual(forward['status'], 'available')
+        self.assertEqual(forward['points'], [list(nodes[n]) for n in (1, 2, 5, 4, 3)])
+        self.assertEqual(service.geometry(target, center)['points'], forward['points'][::-1])
+        ordinary = service.geometry(nodes[1], target)
+        self.assertEqual(ordinary, DisplayWalkGeometry(net).geometry(nodes[1], target))
+        self.assertEqual(ordinary['points'], [list(nodes[n]) for n in (1, 2, 3)])
+        self.assertEqual(net, original)
+        # The only remaining connection crosses a non-ground edge. Never
+        # silently retry with that edge, join a gap, or draw an indoor line.
+        disconnected = network(nodes, [edges[0], edges[1], edges[-1]])
+        disconnected.update(bounds=net['bounds'], source=net['source'])
+        blocked = DisplayWalkGeometry(dict(disconnected, facilities=manifest))
+        for a, b in ((center, target), (target, center)):
+            result = blocked.geometry(a, b)
+            self.assertEqual(result['status'], 'no_walkable_connection')
+            self.assertNotIn('points', result)
+
     def test_api_failures_and_nonfinite_input(self):
         app = FastAPI(); register_display_walk_routes(app)
         client = TestClient(app)
@@ -177,6 +276,47 @@ class DisplayGeometryTest(unittest.TestCase):
             self.assertEqual(response.status_code, 503)
             self.assertEqual(response.json(), {'status': 'unavailable'})
         self.assertEqual(client.get('/display/walk-geometry', params=dict(params, start_lat='nan')).status_code, 422)
+
+    def test_explicit_station_group_identity_catalog_cache_and_fail_closed(self):
+        net = network({1: (35, 139), 2: (35, 139.001), 3: (35.001, 139.001),
+                       6: (35.008, 139.008), 7: (35.008, 139.009)},
+                      [(1, 2, 3, True), (2, 3, 3, True), (6, 7, 3, True)])
+        net.update(bounds=[138.99, 34.99, 139.01, 35.01], source={'sha256': 'group-fixture'})
+        gid = 'osm-stop-area-group-99'
+        manifest = dict(schema='display_walk_facilities/v2', osm_source_sha256='group-fixture', facilities=[],
+            groups=[dict(id=gid, osm_relation=99, name='Reviewed terminal', request_radius_m=500,
+                evidence_url='https://example.org/group',
+                station_points=[dict(node=9, point=[35.002, 139.0005], evidence_url='https://example.org/station')],
+                entrances=[dict(node=1, point=[35, 139], evidence_url='https://example.org/entrance')])])
+        center, target = (35.002, 139.0005), (35.001, 139.001)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'group.json.gz'
+            digest = write_network(net, path, facilities=manifest)
+            service = DisplayWalkGeometry(load_network(path, digest))
+            # A group is never inferred from a nearby coordinate.
+            self.assertEqual(service.geometry(center, target)['status'], 'no_ground_match')
+            result = service.geometry(center, target, start_facility_id=gid)
+            self.assertEqual(result['status'], 'available')
+            self.assertEqual(result['endpoint_access'][0]['facility_id'], gid)
+            self.assertEqual(service.geometry(target, center, end_facility_id=gid)['points'], result['points'][::-1])
+            self.assertEqual(service.geometry(center, target)['status'], 'no_ground_match')
+            self.assertEqual(service.geometry(center, target, start_facility_id=gid, end_facility_id=gid)['status'], 'no_walkable_connection')
+            # Explicit identity outside the reviewed radius must not become an ordinary snap.
+            self.assertEqual(service.geometry((35.008, 139.008), target, start_facility_id=gid)['status'], 'no_ground_match')
+            with self.assertRaises(ValueError):
+                service.geometry(center, target, start_facility_id='unknown')
+            app = FastAPI(); register_display_walk_routes(app); client = TestClient(app)
+            with patch.dict(os.environ, {'OSM_DISPLAY_NETWORK_PATH': str(path), 'OSM_DISPLAY_NETWORK_SHA256': digest}):
+                catalog = client.get('/display/walk-facilities').json()
+                self.assertEqual(catalog['groups'][0]['id'], gid)
+                params = dict(start_lat=center[0], start_lon=center[1], end_lat=target[0], end_lon=target[1])
+                self.assertEqual(client.get('/display/walk-geometry', params=dict(params, start_facility_id=gid)).json(), result)
+                self.assertEqual(client.get('/display/walk-geometry', params=dict(params, start_facility_id='unknown')).status_code, 422)
+        invalid = copy.deepcopy(manifest)
+        invalid['groups'][0]['entrances'][0]['node'] = 999
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(ValueError):
+                write_network(net, Path(tmp)/'missing-entrance.json.gz', facilities=invalid)
 
     def test_loading_verified_artifact_does_not_expand_unrequested_tiles(self):
         with tempfile.TemporaryDirectory() as tmp:

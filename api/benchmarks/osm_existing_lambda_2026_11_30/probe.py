@@ -44,7 +44,7 @@ def normalized(value):
     return value
 
 
-def trial(label,image,geometry):
+def trial(label,image,geometry, *, geometry_cases=None, facility_catalog=False):
     out=FOLDER/(label+'.json')
     assert not out.exists(), 'Use a fresh label; preserve previous trials'
     args=['docker','run','-d','--memory','3008m','--memory-swap','3008m','--cpus','1.7',
@@ -77,17 +77,30 @@ def trial(label,image,geometry):
         result['search_before']=[request('/route',query) for query in QUERIES]
         assert all(row['http']==200 and row['body'].get('candidates') for row in result['search_before']), result['search_before']
         if geometry:
-            cases=json.loads((ROOT/'.automation/osm-display-review-2026-11-29/full-area-integration/fixed-case-responses.json').read_text())
+            cases=geometry_cases if geometry_cases is not None else json.loads((ROOT/'.automation/osm-display-review-2026-11-29/full-area-integration/fixed-case-responses.json').read_text())
             def path(row):
                 a,b=row['start'],row['end']
-                return '/display/walk-geometry?'+urllib.parse.urlencode(dict(start_lat=a[0],start_lon=a[1],end_lat=b[0],end_lon=b[1]))
+                query=dict(start_lat=a[0],start_lon=a[1],end_lat=b[0],end_lon=b[1])
+                query.update({k:row[k] for k in ('start_facility_id','end_facility_id') if row.get(k)})
+                return '/display/walk-geometry?'+urllib.parse.urlencode(query)
             result['geometry_cold']=request(path(cases[0]))
             assert result['geometry_cold']['body']==cases[0]['response']
             result['geometry_cases']=[request(path(row)) for row in cases]
             for expected,actual in zip(cases,result['geometry_cases'],strict=True):
                 assert actual['http']==200 and actual['body']==expected['response']
+            if facility_catalog:
+                result['facility_catalog']=request('/display/walk-facilities')
+                catalog=result['facility_catalog']
+                assert catalog['http']==200 and catalog['body']['schema']=='display_walk_facilities_catalog/v1'
+                assert catalog['body']['source']=='openstreetmap'
+                assert catalog['body']['attribution']==cases[0]['response']['attribution']
+                assert catalog['body']['license_url']==cases[0]['response']['license_url']
+                known={g['id'] for g in catalog['body']['groups']}
+                assert all(row[k] in known for row in cases for k in ('start_facility_id','end_facility_id') if row.get(k))
+                result['unknown_facility']=request(path(dict(cases[0],end_facility_id='unknown')))
+                assert result['unknown_facility']['http']==422 and result['unknown_facility']['body']['status']=='unreviewed_facility'
             with ThreadPoolExecutor(max_workers=8) as pool:
-                futures=[pool.submit(request,path(cases[i%4])) for i in range(32)]
+                futures=[pool.submit(request,path(cases[i%len(cases)])) for i in range(32)]
                 futures.append(pool.submit(request,'/route',QUERIES[0]))
                 result['concurrent']=[future.result() for future in futures]
             assert all(row['http']==200 for row in result['concurrent'])

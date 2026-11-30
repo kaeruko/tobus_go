@@ -1,7 +1,14 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' as ui;
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:google_maps_flutter_platform_interface/google_maps_flutter_platform_interface.dart'
     as maps;
@@ -13,6 +20,8 @@ import 'package:toeigo/models/route_map_segment.dart';
 import 'package:toeigo/logic/trip_navigator.dart';
 import 'package:toeigo/widgets/active_trip_navigation_view.dart';
 import 'package:toeigo/widgets/route_map_preview.dart';
+import 'package:toeigo/constants.dart';
+import 'package:toeigo/core/api_client.dart';
 
 class TestMaps extends maps.GoogleMapsFlutterPlatform {
   @override
@@ -57,27 +66,261 @@ void main() {
     });
   });
 
-  Future<void> showMap(WidgetTester tester, {
+  testWidgets(
+    'station selection is explicit, survives expansion, and can be cleared',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      const screenshotPath = String.fromEnvironment('OSM_FACILITY_SCREENSHOTS');
+      const reviewFont = String.fromEnvironment('OSM_FACILITY_REVIEW_FONT');
+      if (reviewFont.isNotEmpty) {
+        await tester.runAsync(() async {
+          final bytes = await File(reviewFont).readAsBytes();
+          for (final family in [
+            'CupertinoSystemText',
+            'CupertinoSystemDisplay',
+          ]) {
+            final loader = FontLoader(family)
+              ..addFont(Future.value(ByteData.sublistView(bytes)));
+            await loader.load();
+          }
+        });
+      }
+      Future<void> capture(String name) async {
+        if (screenshotPath.isEmpty) return;
+        await tester.runAsync(() async {
+          final boundary = tester.renderObject<RenderRepaintBoundary>(
+            find.byKey(const ValueKey('facility-screen')),
+          );
+          final image = await boundary.toImage(pixelRatio: 1);
+          final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+          await Directory(screenshotPath).create(recursive: true);
+          await File(
+            '$screenshotPath/$name.png',
+          ).writeAsBytes(bytes!.buffer.asUint8List());
+          image.dispose();
+        });
+      }
+
+      final previousClient = ApiClient.httpClient;
+      addTearDown(() {
+        ApiClient.httpClient = previousClient;
+      });
+      configureApiBase(Uri.parse('http://127.0.0.1:8779'));
+      const start = LatLng(35.001, 139.001), end = LatLng(35.002, 139.0005);
+      const entrance = LatLng(35.0009, 139.0008);
+      final requests = <Uri>[];
+      ApiClient.httpClient = MockClient((request) async {
+        requests.add(request.url);
+        if (request.url.path.endsWith('walk-facilities')) {
+          return http.Response(
+            jsonEncode({
+              'schema': 'display_walk_facilities_catalog/v1',
+              'source': 'openstreetmap',
+              'groups': [
+                {
+                  'id': 'osm-stop-area-group-99',
+                  'name': 'テスト駅',
+                  'request_radius_m': 500,
+                  'entrance_points': [
+                    [entrance.latitude, entrance.longitude],
+                  ],
+                },
+              ],
+            }),
+            200,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
+        }
+        final group = request.url.queryParameters['end_facility_id'];
+        if (group == null) {
+          return http.Response('{"status":"no_ground_match"}', 200);
+        }
+        return http.Response(
+          jsonEncode({
+            'status': 'available',
+            'source': 'openstreetmap',
+            'points': [
+              [start.latitude, start.longitude],
+              [entrance.latitude, entrance.longitude],
+            ],
+            'endpoint_access': [
+              {'kind': 'ground_projection'},
+              {'facility_id': group},
+            ],
+          }),
+          200,
+        );
+      });
+      final segment = RouteMapSegment(kind: 'walk', points: const [start, end]);
+      final original = jsonEncode(segment.toJson());
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: const ValueKey('facility-screen'),
+          child: CupertinoApp(
+            locale: const Locale('ja'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: CupertinoPageScaffold(
+              child: Center(
+                child: RouteMapPreview(
+                  points: const [start, end],
+                  routeGeometry: [segment],
+                  showOpenButton: false,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(requests.any((r) => r.path.endsWith('walk-facilities')), isFalse);
+      expect(
+        tester.widget<GoogleMap>(find.byType(GoogleMap)).polylines,
+        isEmpty,
+      );
+      await tester.tap(find.byKey(const ValueKey('walk-station-entrances')));
+      await tester.pumpAndSettle();
+      await capture('choose-walk-endpoint');
+      await tester.tap(find.text('徒歩1：到着側'));
+      await tester.pumpAndSettle();
+      await capture('choose-station');
+      await tester.tap(find.text('テスト駅'));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<GoogleMap>(find.byType(GoogleMap))
+            .markers
+            .singleWhere((m) => m.markerId.value == 'walk-facility-0-end')
+            .position,
+        entrance,
+      );
+      expect(
+        requests.last.queryParameters['end_facility_id'],
+        'osm-stop-area-group-99',
+      );
+      expect(
+        tester
+            .widget<GoogleMap>(find.byType(GoogleMap))
+            .polylines
+            .single
+            .points
+            .last,
+        entrance,
+      );
+      await tester.tap(find.byKey(const ValueKey('route-map-expand')));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<GoogleMap>(find.byType(GoogleMap))
+            .polylines
+            .single
+            .points
+            .last,
+        entrance,
+      );
+      await tester.tap(find.byKey(const ValueKey('expanded-route-map-back')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('walk-station-entrances')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('徒歩1：到着側'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('駅の指定を解除'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<GoogleMap>(find.byType(GoogleMap)).polylines,
+        isEmpty,
+      );
+      expect(jsonEncode(segment.toJson()), original);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'partial walking availability describes only the retrieved sections',
+    (tester) async {
+      final previous = ApiClient.httpClient;
+      addTearDown(() {
+        ApiClient.httpClient = previous;
+      });
+      configureApiBase(Uri.parse('http://127.0.0.1:8780'));
+      const a = LatLng(35.01, 139),
+          b = LatLng(35.011, 139),
+          c = LatLng(35.012, 139),
+          d = LatLng(35.013, 139);
+      ApiClient.httpClient = MockClient((request) async {
+        if (request.url.queryParameters['start_lat'] == '35.01') {
+          return http.Response(
+            jsonEncode({
+              'status': 'available',
+              'source': 'openstreetmap',
+              'points': [
+                [a.latitude, a.longitude],
+                [b.latitude, b.longitude],
+              ],
+            }),
+            200,
+          );
+        }
+        return http.Response('{"status":"no_ground_match"}', 200);
+      });
+      final geometry = [
+        RouteMapSegment(kind: 'walk', points: const [a, b]),
+        RouteMapSegment(kind: 'bus', points: const [b, c]),
+        RouteMapSegment(kind: 'walk', points: const [c, d]),
+      ];
+      final original = jsonEncode(geometry.map((g) => g.toJson()).toList());
+      await tester.pumpWidget(
+        CupertinoApp(
+          locale: const Locale('ja'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: CupertinoPageScaffold(
+            child: RouteMapPreview(
+              points: const [a, d],
+              routeGeometry: geometry,
+              showOpenButton: false,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('一部の徒歩経路を取得できません。取得できた地上区間だけ表示しています。'), findsOneWidget);
+      expect(find.text('徒歩経路未取得：線は表示していません'), findsNothing);
+      expect(
+        tester.widget<GoogleMap>(find.byType(GoogleMap)).polylines,
+        hasLength(2),
+      );
+      expect(jsonEncode(geometry.map((g) => g.toJson()).toList()), original);
+    },
+  );
+
+  Future<void> showMap(
+    WidgetTester tester, {
     String language = 'ja',
     List<LatLng> points = const [LatLng(35, 139), LatLng(36, 140)],
   }) async {
-    await tester.pumpWidget(CupertinoApp(
-      locale: Locale(language),
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
-      supportedLocales: AppLocalizations.supportedLocales,
-      home: CupertinoPageScaffold(
-        child: Center(child: RouteMapPreview(points: points)),
+    await tester.pumpWidget(
+      CupertinoApp(
+        locale: Locale(language),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: CupertinoPageScaffold(
+          child: Center(child: RouteMapPreview(points: points)),
+        ),
       ),
-    ));
+    );
     await tester.pumpAndSettle();
   }
 
   for (final language in ['ja', 'en']) {
-    testWidgets('$language button opens the visible map without a center pin',
-        (tester) async {
+    testWidgets('$language button opens the visible map without a center pin', (
+      tester,
+    ) async {
       await showMap(tester, language: language);
-      final label =
-          language == 'ja' ? 'Google Mapsで開く' : 'Open in Google Maps';
+      final label = language == 'ja' ? 'Google Mapsで開く' : 'Open in Google Maps';
       await tester.tap(find.text(label));
       await tester.pumpAndSettle();
       expect(urlLauncher.urls.single.host, 'www.google.com');
@@ -88,12 +331,15 @@ void main() {
         'center': '35.5,139.5',
         'zoom': '9',
       });
-      expect(urlLauncher.modes.single,
-          launcher.PreferredLaunchMode.externalApplication);
+      expect(
+        urlLauncher.modes.single,
+        launcher.PreferredLaunchMode.externalApplication,
+      );
 
       final map = tester.widget<GoogleMap>(find.byType(GoogleMap));
       map.onCameraMove!(
-          const CameraPosition(target: LatLng(35.7, 139.8), zoom: 14));
+        const CameraPosition(target: LatLng(35.7, 139.8), zoom: 14),
+      );
       await tester.tap(find.text(label));
       await tester.pumpAndSettle();
       expect(urlLauncher.urls.last.path, '/maps/@');
@@ -106,20 +352,25 @@ void main() {
     });
   }
 
-  testWidgets('map tap and endpoint pins open their exact locations',
-      (tester) async {
+  testWidgets('map tap and endpoint pins open their exact locations', (
+    tester,
+  ) async {
     await showMap(tester);
     final map = tester.widget<GoogleMap>(find.byType(GoogleMap));
     map.onTap!(const LatLng(35.123456, 139.654321));
     await tester.pumpAndSettle();
-    expect(urlLauncher.urls.last.queryParameters['query'],
-        '35.123456,139.654321');
+    expect(
+      urlLauncher.urls.last.queryParameters['query'],
+      '35.123456,139.654321',
+    );
     for (final marker in map.markers) {
       expect(marker.consumeTapEvents, isTrue);
       marker.onTap!();
       await tester.pumpAndSettle();
-      expect(urlLauncher.urls.last.queryParameters['query'],
-          '${marker.position.latitude},${marker.position.longitude}');
+      expect(
+        urlLauncher.urls.last.queryParameters['query'],
+        '${marker.position.latitude},${marker.position.longitude}',
+      );
     }
     expect(urlLauncher.urls, hasLength(3));
   });
@@ -205,28 +456,30 @@ void main() {
         points: const [LatLng(35.01, 139), LatLng(35.02, 139)],
       ),
     ];
-    await tester.pumpWidget(CupertinoApp(
-      locale: const Locale('ja'),
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
-      supportedLocales: AppLocalizations.supportedLocales,
-      home: CupertinoPageScaffold(
-        child: Center(
-          child: ValueListenableBuilder<LatLng>(
-            valueListenable: vehicle,
-            builder: (context, position, _) => RouteMapPreview(
-              points: const [LatLng(35, 139), LatLng(35.02, 139)],
-              routeGeometry: geometry,
-              vehiclePosition: position,
-              height: 150,
-              showOpenButton: false,
-              openExternalOnTap: false,
-              rotateGesturesEnabled: false,
-              tiltGesturesEnabled: false,
+    await tester.pumpWidget(
+      CupertinoApp(
+        locale: const Locale('ja'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: CupertinoPageScaffold(
+          child: Center(
+            child: ValueListenableBuilder<LatLng>(
+              valueListenable: vehicle,
+              builder: (context, position, _) => RouteMapPreview(
+                points: const [LatLng(35, 139), LatLng(35.02, 139)],
+                routeGeometry: geometry,
+                vehiclePosition: position,
+                height: 150,
+                showOpenButton: false,
+                openExternalOnTap: false,
+                rotateGesturesEnabled: false,
+                tiltGesturesEnabled: false,
+              ),
             ),
           ),
         ),
       ),
-    ));
+    );
     await tester.pumpAndSettle();
     final miniMap = tester.widget<GoogleMap>(find.byType(GoogleMap));
     final semantics = tester.ensureSemantics();
@@ -266,56 +519,68 @@ void main() {
     vehicle.value = const LatLng(35.009, 139.0);
     await tester.pumpAndSettle();
     final updatedMap = tester.widget<GoogleMap>(find.byType(GoogleMap));
-    expect(updatedMap.markers.singleWhere(
-      (marker) => marker.markerId.value == 'realtime_vehicle',
-    ).position, vehicle.value);
+    expect(
+      updatedMap.markers
+          .singleWhere((marker) => marker.markerId.value == 'realtime_vehicle')
+          .position,
+      vehicle.value,
+    );
 
     await tester.tap(find.byKey(const ValueKey('expanded-route-map-back')));
     await tester.pumpAndSettle();
     expect(expandedFinder, findsNothing);
     expect(find.byKey(const ValueKey('route-map-expand')), findsOneWidget);
-    expect(tester.widget<RouteMapPreview>(find.byType(RouteMapPreview)).height,
-        150);
+    expect(
+      tester.widget<RouteMapPreview>(find.byType(RouteMapPreview)).height,
+      150,
+    );
     expect(urlLauncher.urls, isEmpty);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('static preview can expand without enabling external navigation', (
-    tester,
-  ) async {
-    await tester.pumpWidget(CupertinoApp(
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
-      supportedLocales: AppLocalizations.supportedLocales,
-      home: const CupertinoPageScaffold(
-        child: Center(child: RouteMapPreview(
-          points: [LatLng(35, 139)],
-          interactive: false,
-        )),
-      ),
-    ));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('route-map-expand')));
-    await tester.pumpAndSettle();
-    final map = tester.widget<GoogleMap>(find.byType(GoogleMap));
-    expect(map.zoomGesturesEnabled, isTrue);
-    expect(map.markers, hasLength(1));
-    expect(map.polylines, isEmpty);
-    expect(map.onTap, isNull);
-    expect(urlLauncher.urls, isEmpty);
-    expect(tester.takeException(), isNull);
-  });
+  testWidgets(
+    'static preview can expand without enabling external navigation',
+    (tester) async {
+      await tester.pumpWidget(
+        CupertinoApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const CupertinoPageScaffold(
+            child: Center(
+              child: RouteMapPreview(
+                points: [LatLng(35, 139)],
+                interactive: false,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('route-map-expand')));
+      await tester.pumpAndSettle();
+      final map = tester.widget<GoogleMap>(find.byType(GoogleMap));
+      expect(map.zoomGesturesEnabled, isTrue);
+      expect(map.markers, hasLength(1));
+      expect(map.polylines, isEmpty);
+      expect(map.onTap, isNull);
+      expect(urlLauncher.urls, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('expand action can be explicitly disabled', (tester) async {
-    await tester.pumpWidget(CupertinoApp(
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
-      supportedLocales: AppLocalizations.supportedLocales,
-      home: const CupertinoPageScaffold(
-        child: RouteMapPreview(
-          points: [LatLng(35, 139)],
-          showExpandButton: false,
+    await tester.pumpWidget(
+      CupertinoApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: const CupertinoPageScaffold(
+          child: RouteMapPreview(
+            points: [LatLng(35, 139)],
+            showExpandButton: false,
+          ),
         ),
       ),
-    ));
+    );
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('route-map-expand')), findsNothing);
     expect(find.byType(GoogleMap), findsOneWidget);
@@ -331,36 +596,50 @@ void main() {
 
   for (final throwsException in [false, true]) {
     testWidgets(
-        'launch failure is reported without another URL or mode ($throwsException)',
-        (tester) async {
-      final original =
-          PlatformException(code: 'launch_failed', message: 'diagnostic');
-      if (throwsException) {
-        urlLauncher.error = original;
-      } else {
-        urlLauncher.result = false;
-      }
-      await showMap(tester);
-      final map = tester.widget<GoogleMap>(find.byType(GoogleMap));
-      map.onTap!(const LatLng(35.7, 139.8));
-      await tester.pumpAndSettle();
-      expect(tester.takeException(),
-          throwsException ? same(original) : isA<StateError>());
-      expect(find.text('Google Mapsを開けませんでした'), findsOneWidget);
-      expect(find.textContaining('https://www.google.com/maps/search/'),
-          findsOneWidget);
-      expect(urlLauncher.urls, hasLength(1));
-      expect(urlLauncher.modes,
-          [launcher.PreferredLaunchMode.externalApplication]);
-    });
+      'launch failure is reported without another URL or mode ($throwsException)',
+      (tester) async {
+        final original = PlatformException(
+          code: 'launch_failed',
+          message: 'diagnostic',
+        );
+        if (throwsException) {
+          urlLauncher.error = original;
+        } else {
+          urlLauncher.result = false;
+        }
+        await showMap(tester);
+        final map = tester.widget<GoogleMap>(find.byType(GoogleMap));
+        map.onTap!(const LatLng(35.7, 139.8));
+        await tester.pumpAndSettle();
+        expect(
+          tester.takeException(),
+          throwsException ? same(original) : isA<StateError>(),
+        );
+        expect(find.text('Google Mapsを開けませんでした'), findsOneWidget);
+        expect(
+          find.textContaining('https://www.google.com/maps/search/'),
+          findsOneWidget,
+        );
+        expect(urlLauncher.urls, hasLength(1));
+        expect(urlLauncher.modes, [
+          launcher.PreferredLaunchMode.externalApplication,
+        ]);
+      },
+    );
   }
 
-  testWidgets('Tokyo mode geometry paints walk dashed and rides solid', (tester) async {
+  testWidgets('Tokyo mode geometry paints walk dashed and rides solid', (
+    tester,
+  ) async {
     final geometry = <RouteMapSegment>[
       RouteMapSegment(
         kind: 'walk',
         source: 'openstreetmap',
-        points: const [LatLng(35.0, 139.0), LatLng(35.0, 139.03), LatLng(35.001, 139.0)],
+        points: const [
+          LatLng(35.0, 139.0),
+          LatLng(35.0, 139.03),
+          LatLng(35.001, 139.0),
+        ],
       ),
       RouteMapSegment(
         kind: 'bus',
@@ -371,24 +650,29 @@ void main() {
         points: const [LatLng(35.005, 139.0), LatLng(35.01, 139.0)],
       ),
     ];
-    await tester.pumpWidget(CupertinoApp(
-      locale: const Locale('ja'),
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
-      supportedLocales: AppLocalizations.supportedLocales,
-      home: CupertinoPageScaffold(
-        child: RouteMapPreview(
-          points: const [LatLng(35.0, 139.0), LatLng(35.01, 139.0)],
-          routeGeometry: geometry,
+    await tester.pumpWidget(
+      CupertinoApp(
+        locale: const Locale('ja'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: CupertinoPageScaffold(
+          child: RouteMapPreview(
+            points: const [LatLng(35.0, 139.0), LatLng(35.01, 139.0)],
+            routeGeometry: geometry,
+          ),
         ),
       ),
-    ));
+    );
     await tester.pumpAndSettle();
 
     final map = tester.widget<GoogleMap>(find.byType(GoogleMap));
     expect(map.initialCameraPosition.target.longitude, closeTo(139.015, 1e-8));
     await tester.tap(find.text('© OpenStreetMap contributors'));
     await tester.pumpAndSettle();
-    expect(urlLauncher.urls.single.toString(), 'https://www.openstreetmap.org/copyright');
+    expect(
+      urlLauncher.urls.single.toString(),
+      'https://www.openstreetmap.org/copyright',
+    );
     expect(map.polylines, hasLength(3));
     final segments = {
       for (final line in map.polylines) line.polylineId.value: line,
@@ -397,10 +681,10 @@ void main() {
     final bus = segments['route_leg_1']!;
     final rail = segments['route_leg_2']!;
     expect(walking.points, geometry[0].points);
-    expect(
-      walking.patterns.map((pattern) => pattern.toJson()).toList(),
-      [PatternItem.dash(12).toJson(), PatternItem.gap(8).toJson()],
-    );
+    expect(walking.patterns.map((pattern) => pattern.toJson()).toList(), [
+      PatternItem.dash(12).toJson(),
+      PatternItem.gap(8).toJson(),
+    ]);
     expect(bus.patterns, isEmpty);
     expect(rail.patterns, isEmpty);
     expect(bus.points, geometry[1].points);
@@ -409,7 +693,9 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('active trip overview renders walking legs dashed', (tester) async {
+  testWidgets('active trip overview renders walking legs dashed', (
+    tester,
+  ) async {
     final geometry = [
       RouteMapSegment(
         kind: 'walk',
@@ -421,31 +707,33 @@ void main() {
         points: const [LatLng(35.001, 139.0), LatLng(35.005, 139.0)],
       ),
     ];
-    await tester.pumpWidget(MaterialApp(
-      locale: const Locale('ja'),
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
-      supportedLocales: AppLocalizations.supportedLocales,
-      home: Scaffold(
-        body: SingleChildScrollView(
-          child: ActiveTripRouteOverview(
-            navState: const NavigationState(
-              mainText: '出発前',
-              subText: '15:23 出発予定',
-              color: Colors.white,
-              statusLabel: '出発前',
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('ja'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: ActiveTripRouteOverview(
+              navState: const NavigationState(
+                mainText: '出発前',
+                subText: '15:23 出発予定',
+                color: Colors.white,
+                statusLabel: '出発前',
+              ),
+              tripTitle: '徒歩とバス',
+              originLabel: '出発地',
+              originPlace: '現在地',
+              destinationLabel: '目的地',
+              destinationPlace: '駅前',
+              routePoints: const [LatLng(35.0, 139.0), LatLng(35.005, 139.0)],
+              routeGeometry: geometry,
+              onTapStops: () {},
             ),
-            tripTitle: '徒歩とバス',
-            originLabel: '出発地',
-            originPlace: '現在地',
-            destinationLabel: '目的地',
-            destinationPlace: '駅前',
-            routePoints: const [LatLng(35.0, 139.0), LatLng(35.005, 139.0)],
-            routeGeometry: geometry,
-            onTapStops: () {},
           ),
         ),
       ),
-    ));
+    );
     await tester.pumpAndSettle();
     final map = tester.widget<GoogleMap>(find.byType(GoogleMap));
     expect(map.polylines, hasLength(2));
@@ -453,12 +741,17 @@ void main() {
       (line) => line.polylineId.value == 'route_leg_0',
     );
     expect(walking.patterns, isNotEmpty);
-    expect(map.polylines.singleWhere(
-      (line) => line.polylineId.value == 'route_leg_1',
-    ).patterns, isEmpty);
+    expect(
+      map.polylines
+          .singleWhere((line) => line.polylineId.value == 'route_leg_1')
+          .patterns,
+      isEmpty,
+    );
   });
 
-  testWidgets('untyped ride maps keep the legacy blue solid line', (tester) async {
+  testWidgets('untyped ride maps keep the legacy blue solid line', (
+    tester,
+  ) async {
     await showMap(tester);
     final map = tester.widget<GoogleMap>(find.byType(GoogleMap));
     expect(map.polylines, hasLength(1));
@@ -468,19 +761,22 @@ void main() {
     expect(find.byKey(const ValueKey('walk-geometry-status')), findsNothing);
   });
 
-  testWidgets('explicit empty route geometry cannot silently use old line',
-      (tester) async {
-    await tester.pumpWidget(CupertinoApp(
-      locale: const Locale('ja'),
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
-      supportedLocales: AppLocalizations.supportedLocales,
-      home: const CupertinoPageScaffold(
-        child: RouteMapPreview(
-          points: [LatLng(35, 139), LatLng(36, 140)],
-          routeGeometry: [],
+  testWidgets('explicit empty route geometry cannot silently use old line', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      CupertinoApp(
+        locale: const Locale('ja'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: const CupertinoPageScaffold(
+          child: RouteMapPreview(
+            points: [LatLng(35, 139), LatLng(36, 140)],
+            routeGeometry: [],
+          ),
         ),
       ),
-    ));
+    );
     final error = tester.takeException();
     expect(error, isA<StateError>());
     expect(error.toString(), contains('route_geometry'));

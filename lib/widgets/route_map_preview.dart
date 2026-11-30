@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:convert';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
@@ -8,9 +7,16 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../l10n/app_localizations.dart';
+import '../l10n/display_walk_localizations.dart';
 import '../models/route_map_segment.dart';
 import '../services/display_walk_geometry_service.dart';
+import '../services/route_walk_display_controller.dart';
 import '../utils/stop_map_utils.dart';
+
+typedef _RouteMapSource = ({
+  RouteMapPreview preview,
+  RouteWalkDisplayController controller,
+});
 
 class RouteMapPreview extends StatefulWidget {
   final List<LatLng> points;
@@ -25,6 +31,9 @@ class RouteMapPreview extends StatefulWidget {
   final bool tiltGesturesEnabled;
   final bool showUserLocation;
   final bool showExpandButton;
+  final ValueNotifier<Map<int, DisplayWalkFacilitySelection>>?
+  walkingFacilitySelections;
+  final RouteWalkDisplayController? walkingDisplayController;
 
   const RouteMapPreview({
     super.key,
@@ -40,6 +49,8 @@ class RouteMapPreview extends StatefulWidget {
     this.tiltGesturesEnabled = true,
     this.showUserLocation = false,
     this.showExpandButton = true,
+    this.walkingFacilitySelections,
+    this.walkingDisplayController,
   }) : assert(height > 0);
 
   @override
@@ -49,49 +60,178 @@ class RouteMapPreview extends StatefulWidget {
 class _RouteMapPreviewState extends State<RouteMapPreview> {
   CameraPosition? _cameraPosition;
   bool _openingMaps = false;
-  late final ValueNotifier<RouteMapPreview> _expandedSource;
-  int _walkGeneration = 0;
-  final _walkLines = <int, DisplayWalkLine>{};
+  bool _choosingStationEntrance = false;
+  late final ValueNotifier<_RouteMapSource> _expandedSource;
+  late RouteWalkDisplayController _walkController;
+  late bool _ownsWalkController;
+  Map<int, DisplayWalkLine> get _walkLines => _walkController.lines;
+  List<RouteMapSegment>? get _routeGeometry => _walkController.geometry;
 
-  String _geometryKey(RouteMapPreview preview) => jsonEncode(
-    preview.routeGeometry?.map((segment) => segment.toJson()).toList(),
-  );
-
-  void _scheduleWalkGeometry() {
-    final generation = ++_walkGeneration;
-    _walkLines.clear();
-    final geometry = widget.routeGeometry;
-    if (geometry == null) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || generation != _walkGeneration) return;
-      for (var i = 0; i < geometry.length; i++) {
-        final segment = geometry[i];
-        if (segment.kind == 'walk' && segment.source != 'openstreetmap') {
-          _fetchWalk(i, segment, generation);
-        }
-      }
-    });
+  void _bindWalkController() {
+    _ownsWalkController = widget.walkingDisplayController == null;
+    _walkController =
+        widget.walkingDisplayController ??
+        RouteWalkDisplayController(
+          geometry: widget.routeGeometry,
+          selections: widget.walkingFacilitySelections,
+        );
+    _walkController.addListener(_walkDisplayChanged);
   }
 
-  Future<void> _fetchWalk(
-    int index,
-    RouteMapSegment segment,
-    int generation,
-  ) async {
-    DisplayWalkLine line;
-    try {
-      line = await DisplayWalkGeometryService.shared.getThrough(segment.points);
-    } catch (_) {
-      line = const DisplayWalkLine('unavailable');
+  void _walkDisplayChanged() {
+    if (!mounted) return;
+    setState(() {});
+  }
+
+  Future<void> _openOsmAttribution() async {
+    final uri = Uri.parse('https://www.openstreetmap.org/copyright');
+    if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+      throw StateError('Could not open OpenStreetMap attribution: $uri');
     }
-    if (!mounted || generation != _walkGeneration) return;
-    setState(() {
-      _walkLines[index] = line;
-    });
+  }
+
+  Future<void> _chooseStationEntrance() async {
+    if (_choosingStationEntrance) return;
+    setState(() => _choosingStationEntrance = true);
+    try {
+      await _chooseStationEntranceDetails();
+    } finally {
+      if (mounted) setState(() => _choosingStationEntrance = false);
+    }
+  }
+
+  Future<void> _chooseStationEntranceDetails() async {
+    final geometry = _routeGeometry;
+    if (geometry == null) return;
+    final geometryKey = _walkController.geometryKey;
+    final l10n = AppLocalizations.of(context);
+    final endpoint =
+        await showCupertinoModalPopup<({int index, bool start, LatLng point})>(
+          context: context,
+          builder: (sheetContext) => CupertinoActionSheet(
+            title: Text(l10n.stationGroundEntrances),
+            message: Text(l10n.walkGeometrySurfaceOnly),
+            actions: [
+              for (var i = 0, walk = 0; i < geometry.length; i++)
+                if (geometry[i].kind == 'walk' &&
+                    geometry[i].source != 'openstreetmap') ...[
+                  CupertinoActionSheetAction(
+                    onPressed: () => Navigator.of(sheetContext).pop((
+                      index: i,
+                      start: true,
+                      point: geometry[i].points.first,
+                    )),
+                    child: Text(l10n.walkFacilityEndpoint(++walk, true)),
+                  ),
+                  CupertinoActionSheetAction(
+                    onPressed: () => Navigator.of(sheetContext).pop((
+                      index: i,
+                      start: false,
+                      point: geometry[i].points.last,
+                    )),
+                    child: Text(l10n.walkFacilityEndpoint(walk, false)),
+                  ),
+                ],
+            ],
+            cancelButton: CupertinoActionSheetAction(
+              onPressed: () => Navigator.of(sheetContext).pop(),
+              child: Text(l10n.cancel),
+            ),
+          ),
+        );
+    if (endpoint == null ||
+        !mounted ||
+        _walkController.geometryKey != geometryKey) {
+      return;
+    }
+    List<DisplayWalkFacility> facilities;
+    try {
+      facilities = (await DisplayWalkGeometryService.shared.getFacilities())
+          .where((g) => g.canSelectAt(endpoint.point))
+          .toList();
+    } catch (_) {
+      if (!mounted) return;
+      await showCupertinoDialog<void>(
+        context: context,
+        builder: (dialogContext) => CupertinoAlertDialog(
+          content: Text(l10n.walkGeometryUnavailable),
+          actions: [
+            CupertinoDialogAction(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: Text(l10n.ok),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+    if (!mounted || _walkController.geometryKey != geometryKey) return;
+    final old = _walkController.selections[endpoint.index];
+    final selected = endpoint.start ? old?.startId : old?.endId;
+    final choice = await showCupertinoModalPopup<String>(
+      context: context,
+      builder: (sheetContext) => CupertinoActionSheet(
+        title: Text(l10n.stationGroundEntrances),
+        message: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              facilities.isEmpty
+                  ? l10n.noReviewedStation
+                  : l10n.walkGeometrySurfaceOnly,
+            ),
+            CupertinoButton(
+              padding: EdgeInsets.zero,
+              onPressed: _openOsmAttribution,
+              child: const Text(
+                '© OpenStreetMap contributors',
+                style: TextStyle(fontSize: 12),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          for (final facility in facilities)
+            CupertinoActionSheetAction(
+              isDefaultAction: selected == facility.id,
+              onPressed: () => Navigator.of(sheetContext).pop(facility.id),
+              child: Text(facility.name),
+            ),
+          if (selected != null)
+            CupertinoActionSheetAction(
+              onPressed: () => Navigator.of(sheetContext).pop(''),
+              child: Text(l10n.clearStationSelection),
+            ),
+        ],
+        cancelButton: CupertinoActionSheetAction(
+          onPressed: () => Navigator.of(sheetContext).pop(),
+          child: Text(l10n.cancel),
+        ),
+      ),
+    );
+    if (choice == null ||
+        !mounted ||
+        _walkController.geometryKey != geometryKey) {
+      return;
+    }
+    final updated = Map<int, DisplayWalkFacilitySelection>.of(
+      _walkController.selections,
+    );
+    final id = choice.isEmpty ? null : choice;
+    final selection = (
+      startId: endpoint.start ? id : old?.startId,
+      endId: endpoint.start ? old?.endId : id,
+    );
+    if (selection.startId == null && selection.endId == null) {
+      updated.remove(endpoint.index);
+    } else {
+      updated[endpoint.index] = selection;
+    }
+    _walkController.setSelections(updated);
   }
 
   List<RouteMapSegment>? get _displayGeometry =>
-      widget.routeGeometry?.asMap().entries.expand((entry) {
+      _routeGeometry?.asMap().entries.expand((entry) {
         final segment = entry.value;
         if (segment.kind != 'walk' || segment.source == 'openstreetmap') {
           return [segment];
@@ -108,27 +248,68 @@ class _RouteMapPreviewState extends State<RouteMapPreview> {
             : <RouteMapSegment>[];
       }).toList();
 
+  Set<Marker> _stationEntranceMarkers(AppLocalizations l10n) {
+    final markers = <Marker>{};
+    for (final entry in _walkController.selections.entries) {
+      final line = _walkLines[entry.key];
+      if (line?.available != true) continue;
+      for (final side in [
+        (id: entry.value.startId, name: 'start', point: line!.points!.first),
+        (id: entry.value.endId, name: 'end', point: line.points!.last),
+      ]) {
+        if (side.id == null) continue;
+        markers.add(
+          Marker(
+            markerId: MarkerId('walk-facility-${entry.key}-${side.name}'),
+            position: side.point,
+            infoWindow: InfoWindow(title: l10n.stationGroundEntrances),
+            icon: BitmapDescriptor.defaultMarkerWithHue(
+              BitmapDescriptor.hueGreen,
+            ),
+          ),
+        );
+      }
+    }
+    return markers;
+  }
+
   @override
   void initState() {
     super.initState();
-    _expandedSource = ValueNotifier(widget);
-    _scheduleWalkGeometry();
+    _bindWalkController();
+    _expandedSource = ValueNotifier((
+      preview: widget,
+      controller: _walkController,
+    ));
   }
 
   @override
   void didUpdateWidget(covariant RouteMapPreview oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (_geometryKey(oldWidget) != _geometryKey(widget)) {
-      _scheduleWalkGeometry();
+    if (oldWidget.walkingDisplayController != widget.walkingDisplayController) {
+      _walkController.removeListener(_walkDisplayChanged);
+      if (_ownsWalkController) _walkController.dispose();
+      _bindWalkController();
+    }
+    if (_ownsWalkController) {
+      if (oldWidget.walkingFacilitySelections !=
+          widget.walkingFacilitySelections) {
+        _walkController.bindSelections(widget.walkingFacilitySelections);
+      }
+      _walkController.updateGeometry(widget.routeGeometry);
     }
     // Keep route geometry and live vehicle positions current while expanded.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _expandedSource.value = widget;
+      if (mounted) {
+        _expandedSource.value = (preview: widget, controller: _walkController);
+      }
     });
   }
 
   @override
   void dispose() {
+    _walkController.removeListener(_walkDisplayChanged);
+    if (_ownsWalkController) _walkController.dispose();
     _expandedSource.dispose();
     super.dispose();
   }
@@ -251,7 +432,7 @@ class _RouteMapPreviewState extends State<RouteMapPreview> {
             }
           : const {};
     }
-    if (widget.routeGeometry!.isEmpty && points.length >= 2) {
+    if (_routeGeometry!.isEmpty && points.length >= 2) {
       throw StateError('Provided route_geometry cannot be empty for a route');
     }
     return {
@@ -266,6 +447,200 @@ class _RouteMapPreviewState extends State<RouteMapPreview> {
               : const <PatternItem>[],
         ),
     };
+  }
+
+  String _walkStatusText(AppLocalizations l10n) {
+    final geometry = _routeGeometry;
+    if (geometry == null) return l10n.walkGeometrySchematic;
+    final pending = geometry.asMap().entries.where(
+      (e) => e.value.kind == 'walk' && e.value.source != 'openstreetmap',
+    );
+    if (pending.any((e) => !_walkLines.containsKey(e.key))) {
+      return l10n.walkGeometryLoading;
+    }
+    if (pending.any((e) => _walkLines[e.key]?.available != true)) {
+      return _walkLines.values.any((line) => line.available) ||
+              geometry.any(
+                (s) => s.kind == 'walk' && s.source == 'openstreetmap',
+              )
+          ? l10n.partialWalkGeometry
+          : l10n.walkGeometryUnavailable;
+    }
+    return l10n.walkGeometrySurfaceOnly;
+  }
+
+  Widget _toolbar(AppLocalizations l10n, LatLng center, double zoom) {
+    final station =
+        widget.interactive &&
+        (_routeGeometry?.any(
+              (s) => s.kind == 'walk' && s.source != 'openstreetmap',
+            ) ??
+            false);
+    final external = widget.showOpenButton && widget.interactive;
+    final color = CupertinoColors.systemBackground.resolveFrom(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxWidth < 400;
+        return Row(
+          key: const ValueKey('route-map-toolbar'),
+          children: [
+            if (widget.showExpandButton) ...[
+              Semantics(
+                label: l10n.routeMapExpand,
+                button: true,
+                child: CupertinoButton(
+                  key: const ValueKey('route-map-expand'),
+                  color: color,
+                  padding: const EdgeInsets.all(10),
+                  onPressed: _expandMap,
+                  child: const Icon(
+                    CupertinoIcons.arrow_up_left_arrow_down_right,
+                  ),
+                ),
+              ),
+              if (station || external) const SizedBox(width: 8),
+            ],
+            if (station)
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: CupertinoButton(
+                    key: const ValueKey('walk-station-entrances'),
+                    color: color,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 8,
+                    ),
+                    onPressed: _choosingStationEntrance
+                        ? null
+                        : _chooseStationEntrance,
+                    child: Text(
+                      l10n.stationGroundEntrances,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                ),
+              )
+            else
+              const Spacer(),
+            if (external) ...[
+              if (station) const SizedBox(width: 8),
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: compact ? 44 : constraints.maxWidth * .6,
+                ),
+                child: Semantics(
+                  label: compact ? l10n.openInGoogleMaps : null,
+                  button: true,
+                  child: CupertinoButton(
+                    key: const ValueKey('route-map-open-external'),
+                    color: color,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    onPressed: _openingMaps
+                        ? null
+                        : () => _openGoogleMapsView(
+                            _cameraPosition ??
+                                CameraPosition(target: center, zoom: zoom),
+                          ),
+                    child: compact
+                        ? const Icon(
+                            CupertinoIcons.arrow_up_right_square,
+                            size: 18,
+                          )
+                        : Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                CupertinoIcons.arrow_up_right_square,
+                                size: 18,
+                              ),
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(
+                                  l10n.openInGoogleMaps,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ],
+                          ),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _overlay(
+    AppLocalizations l10n,
+    LatLng center,
+    double zoom,
+    bool hasOsm,
+  ) {
+    final hasWalk = _routeGeometry?.any((s) => s.kind == 'walk') ?? false;
+    return Positioned.fill(
+      child: Padding(
+        padding: const EdgeInsets.all(8),
+        child: Column(
+          children: [
+            _toolbar(l10n, center, zoom),
+            const SizedBox(height: 4),
+            Expanded(
+              child: hasWalk
+                  ? Align(
+                      alignment: Alignment.bottomCenter,
+                      child: SingleChildScrollView(
+                        child: Container(
+                          key: const ValueKey('walk-geometry-status'),
+                          width: double.infinity,
+                          color: CupertinoColors.systemBackground.resolveFrom(
+                            context,
+                          ),
+                          padding: const EdgeInsets.all(6),
+                          child: Text(
+                            _walkStatusText(l10n),
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ),
+                      ),
+                    )
+                  : const SizedBox(),
+            ),
+            if (hasOsm) ...[
+              const SizedBox(height: 4),
+              Align(
+                alignment: Alignment.centerRight,
+                child: CupertinoButton(
+                  color: CupertinoColors.systemBackground.resolveFrom(context),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  onPressed: _openOsmAttribution,
+                  child: Text(
+                    '© OpenStreetMap contributors',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: CupertinoColors.activeBlue.resolveFrom(context),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -339,6 +714,7 @@ class _RouteMapPreviewState extends State<RouteMapPreview> {
               initialCameraPosition: CameraPosition(target: center, zoom: zoom),
               polylines: _routePolylines(points),
               markers: {
+                ..._stationEntranceMarkers(l10n),
                 Marker(
                   markerId: const MarkerId('start'),
                   position: points.first,
@@ -376,121 +752,7 @@ class _RouteMapPreviewState extends State<RouteMapPreview> {
                   ),
               },
             ),
-            if (widget.routeGeometry?.any(
-                  (segment) => segment.kind == 'walk',
-                ) ==
-                true)
-              Positioned(
-                bottom: 56,
-                left: 8,
-                right: 8,
-                child: Container(
-                  key: const ValueKey('walk-geometry-status'),
-                  color: CupertinoColors.systemBackground.resolveFrom(context),
-                  padding: const EdgeInsets.all(6),
-                  child: Text(
-                    widget.routeGeometry == null
-                        ? l10n.walkGeometrySchematic
-                        : widget.routeGeometry!.asMap().entries.any(
-                            (entry) =>
-                                entry.value.kind == 'walk' &&
-                                entry.value.source != 'openstreetmap' &&
-                                !_walkLines.containsKey(entry.key),
-                          )
-                        ? l10n.walkGeometryLoading
-                        : widget.routeGeometry!.asMap().entries.any(
-                            (entry) =>
-                                entry.value.kind == 'walk' &&
-                                entry.value.source != 'openstreetmap' &&
-                                _walkLines[entry.key]?.available != true,
-                          )
-                        ? l10n.walkGeometryUnavailable
-                        : l10n.walkGeometrySurfaceOnly,
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                ),
-              ),
-            if (osmWalks.isNotEmpty)
-              Positioned(
-                bottom: 16,
-                right: 8,
-                child: CupertinoButton(
-                  color: CupertinoColors.systemBackground.resolveFrom(context),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  onPressed: () async {
-                    final uri = Uri.parse(
-                      'https://www.openstreetmap.org/copyright',
-                    );
-                    if (!await launchUrl(
-                      uri,
-                      mode: LaunchMode.externalApplication,
-                    )) {
-                      throw StateError(
-                        'Could not open OpenStreetMap attribution: $uri',
-                      );
-                    }
-                  },
-                  child: Text(
-                    '© OpenStreetMap contributors',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: CupertinoColors.activeBlue.resolveFrom(context),
-                    ),
-                  ),
-                ),
-              ),
-            if (widget.showExpandButton)
-              Positioned(
-                top: 8,
-                left: 8,
-                child: Semantics(
-                  label: l10n.routeMapExpand,
-                  button: true,
-                  child: CupertinoButton(
-                    key: const ValueKey('route-map-expand'),
-                    color: CupertinoColors.systemBackground.resolveFrom(
-                      context,
-                    ),
-                    padding: const EdgeInsets.all(10),
-                    onPressed: _expandMap,
-                    child: const Icon(
-                      CupertinoIcons.arrow_up_left_arrow_down_right,
-                    ),
-                  ),
-                ),
-              ),
-            if (widget.showOpenButton && widget.interactive)
-              Positioned(
-                top: 8,
-                right: 8,
-                child: CupertinoButton(
-                  color: CupertinoColors.systemBackground.resolveFrom(context),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
-                  ),
-                  onPressed: _openingMaps
-                      ? null
-                      : () => _openGoogleMapsView(
-                          _cameraPosition ??
-                              CameraPosition(target: center, zoom: zoom),
-                        ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        CupertinoIcons.arrow_up_right_square,
-                        size: 18,
-                      ),
-                      const SizedBox(width: 6),
-                      Text(l10n.openInGoogleMaps),
-                    ],
-                  ),
-                ),
-              ),
+            _overlay(l10n, center, zoom, osmWalks.isNotEmpty),
           ],
         ),
       ),
@@ -499,7 +761,7 @@ class _RouteMapPreviewState extends State<RouteMapPreview> {
 }
 
 class _ExpandedRouteMapPage extends StatelessWidget {
-  final ValueListenable<RouteMapPreview> source;
+  final ValueListenable<_RouteMapSource> source;
 
   const _ExpandedRouteMapPage({required this.source});
 
@@ -517,21 +779,22 @@ class _ExpandedRouteMapPage extends StatelessWidget {
       child: SafeArea(
         child: LayoutBuilder(
           builder: (context, constraints) =>
-              ValueListenableBuilder<RouteMapPreview>(
+              ValueListenableBuilder<_RouteMapSource>(
                 valueListenable: source,
-                builder: (context, preview, _) => RouteMapPreview(
+                builder: (context, snapshot, _) => RouteMapPreview(
                   key: const ValueKey('expanded-route-map'),
-                  points: preview.points,
-                  routeGeometry: preview.routeGeometry,
-                  vehiclePosition: preview.vehiclePosition,
+                  points: snapshot.preview.points,
+                  routeGeometry: snapshot.preview.routeGeometry,
+                  walkingDisplayController: snapshot.controller,
+                  vehiclePosition: snapshot.preview.vehiclePosition,
                   height: constraints.maxHeight,
                   margin: EdgeInsets.zero,
                   showOpenButton: false,
                   showExpandButton: false,
                   openExternalOnTap: false,
-                  showUserLocation: preview.showUserLocation,
-                  rotateGesturesEnabled: preview.rotateGesturesEnabled,
-                  tiltGesturesEnabled: preview.tiltGesturesEnabled,
+                  showUserLocation: snapshot.preview.showUserLocation,
+                  rotateGesturesEnabled: snapshot.preview.rotateGesturesEnabled,
+                  tiltGesturesEnabled: snapshot.preview.tiltGesturesEnabled,
                 ),
               ),
         ),

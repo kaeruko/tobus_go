@@ -40,6 +40,35 @@ def unique_nearest(rows):
     return rows[0]
 
 
+def describe(anchor):
+    return dict(offset_m=anchor.offset, foot=anchor.foot,
+                nodes=[anchor.segment.u, anchor.segment.v],
+                segment=[anchor.segment.a, anchor.segment.b],
+                directions=anchor.segment.directions,
+                ground=anchor.segment.ground)
+
+
+def compare(network, cases):
+    """Keep every projection/path for map review; connectivity is not access proof."""
+    rows = []
+    for case in cases:
+        for radius in (15, 30, 50, 100):
+            start = time.perf_counter()
+            a, b = (candidates(network, tuple(case[k]), radius) for k in ('start', 'end'))
+            sa, sb = unique_nearest(a), unique_nearest(b)
+            path = routes(network, sa, {'end': sb}, MAX_DISPLAY_METERS) if sa and sb else {}
+            rows.append(dict(id=case['id'], radius_m=radius,
+                start_candidates=len(a), end_candidates=len(b),
+                start_nearest_m=a[0].offset if a else None,
+                end_nearest_m=b[0].offset if b else None,
+                start_unique=sa is not None, end_unique=sb is not None,
+                connected='end' in path, seconds=time.perf_counter()-start,
+                start_projections=[describe(x) for x in a],
+                end_projections=[describe(x) for x in b],
+                path=path.get('end'), verified_access=False))
+    return rows
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--network', type=Path, required=True)
@@ -55,19 +84,7 @@ def main():
         raise ValueError('case input SHA mismatch')
     cases = json.loads(raw)
     network = load_network(args.network, args.network_sha256)
-    rows = []
-    for case in cases:
-        for radius in (15, 30, 50, 100):
-            start = time.perf_counter()
-            a, b = (candidates(network, tuple(case[k]), radius) for k in ('start', 'end'))
-            sa, sb = unique_nearest(a), unique_nearest(b)
-            path = routes(network, sa, {'end': sb}, MAX_DISPLAY_METERS) if sa and sb else {}
-            rows.append(dict(id=case['id'], radius_m=radius,
-                start_candidates=len(a), end_candidates=len(b),
-                start_nearest_m=a[0].offset if a else None,
-                end_nearest_m=b[0].offset if b else None,
-                start_unique=sa is not None, end_unique=sb is not None,
-                connected='end' in path, seconds=time.perf_counter()-start))
+    rows = compare(network, cases)
     result = dict(network_sha256=args.network_sha256, cases_sha256=args.cases_sha256,
                   policy='diagnostic_only_not_verified_access', rows=rows)
     with args.output.open('x', encoding='utf8') as f:

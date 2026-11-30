@@ -6,16 +6,42 @@ import gzip
 import hashlib
 import json
 import math
+import zlib
+from collections.abc import Mapping
 from functools import lru_cache
 from pathlib import Path
 
-from tokyo_osm_walk import CREDIT, CREDIT_URL, inside, routes, snap
+from tokyo_osm_walk import CREDIT, CREDIT_URL, RECORD, inside, routes, snap
 from walking_access import haversine_m
-from display_walk_facilities import ReviewedFacilityAccess, validate_manifest, validate_entrances
+from display_walk_facilities import GROUP_SCHEMA, ReviewedFacilityAccess, validate_manifest, validate_entrances
 
 SCHEMA = 'display_walk_geometry/v1'
 FACILITY_ARTIFACT_SCHEMA = 'display_walk_geometry/v2'
+GROUP_ARTIFACT_SCHEMA = 'display_walk_geometry/v3'
 MAX_DISPLAY_METERS = 1500
+
+
+@lru_cache(maxsize=192)
+def _ground_tile(payload):
+    """Display-only view; retain exact OSM IDs, coordinates and direction bits."""
+    records = list(RECORD.iter_unpack(zlib.decompress(payload)))
+    if all(row[-1] == 1 for row in records):
+        return payload
+    return zlib.compress(b''.join(RECORD.pack(*row) for row in records if row[-1] == 1))
+
+
+class _GroundTiles(Mapping):
+    def __init__(self, tiles):
+        self._tiles = tiles
+
+    def __getitem__(self, key):
+        return _ground_tile(self._tiles[key])
+
+    def __iter__(self):
+        return iter(self._tiles)
+
+    def __len__(self):
+        return len(self._tiles)
 
 
 def write_network(network, output, *, facilities=None):
@@ -27,6 +53,8 @@ def write_network(network, output, *, facilities=None):
         validate_manifest(network, facilities)
         validate_entrances(network, facilities)
         payload.update(schema=FACILITY_ARTIFACT_SCHEMA, facilities=facilities)
+        if facilities['schema'] == GROUP_SCHEMA:
+            payload['schema'] = GROUP_ARTIFACT_SCHEMA
     data = gzip.compress(json.dumps(payload, sort_keys=True).encode(), mtime=0)
     Path(output).write_bytes(data)
     return hashlib.sha256(data).hexdigest()
@@ -37,10 +65,10 @@ def load_network(path, expected_sha256):
     if not expected_sha256 or hashlib.sha256(raw).hexdigest() != expected_sha256:
         raise ValueError('Display geometry artifact checksum mismatch')
     data = json.loads(gzip.decompress(raw))
-    if data['schema'] not in {SCHEMA, FACILITY_ARTIFACT_SCHEMA} or len(data['bounds']) != 4:
+    if data['schema'] not in {SCHEMA, FACILITY_ARTIFACT_SCHEMA, GROUP_ARTIFACT_SCHEMA} or len(data['bounds']) != 4:
         raise ValueError('Invalid display geometry artifact')
     expected_keys = {'schema', 'bounds', 'source', 'tiles'}
-    if data['schema'] == FACILITY_ARTIFACT_SCHEMA:
+    if data['schema'] in {FACILITY_ARTIFACT_SCHEMA, GROUP_ARTIFACT_SCHEMA}:
         expected_keys.add('facilities')
     if set(data) != expected_keys:
         raise ValueError('Invalid display geometry artifact fields')
@@ -49,34 +77,42 @@ def load_network(path, expected_sha256):
     # through the existing bounded tile cache; expanding every service-area tile
     # here delays the first display request without helping that request.
     network = dict(bounds=data['bounds'], source=data['source'], tiles=tiles)
-    if data['schema'] == FACILITY_ARTIFACT_SCHEMA:
+    if data['schema'] in {FACILITY_ARTIFACT_SCHEMA, GROUP_ARTIFACT_SCHEMA}:
         network['facilities'] = validate_manifest(network, data['facilities'])
+        if (data['schema'] == GROUP_ARTIFACT_SCHEMA) != (data['facilities']['schema'] == GROUP_SCHEMA):
+            raise ValueError('incompatible facility artifact schema')
     return network
 
 
 class DisplayWalkGeometry:
     def __init__(self, network):
         self.network = network
+        # Used only when an endpoint explicitly uses reviewed facility access.
+        # Do not alter the shared router, transit graph or the ordinary v1 view.
+        self.ground_network = dict(network, tiles=_GroundTiles(network['tiles']))
         self.facilities = ReviewedFacilityAccess(network, network.get('facilities'))
         # Per-instance cache is bound to this immutable artifact/version. Ordered
         # endpoint pairs are exact floats; reverse walks have distinct entries.
         self._cached = lru_cache(maxsize=512)(self._route)
 
-    def geometry(self, start, end):
+    def geometry(self, start, end, *, start_facility_id=None, end_facility_id=None):
         if not all(math.isfinite(v) for v in (*start, *end)):
             raise ValueError('Non-finite coordinates')
         # JSON round-trip gives each request its own result, including point lists.
-        return json.loads(self._cached(tuple(start), tuple(end)))
+        for group_id in (start_facility_id, end_facility_id):
+            if group_id is not None:
+                self.facilities.explicit_group(group_id)
+        return json.loads(self._cached(tuple(start), tuple(end), start_facility_id, end_facility_id))
 
-    def _route(self, start, end):
+    def _route(self, start, end, start_facility_id=None, end_facility_id=None):
         result = dict(schema=SCHEMA, status='no_walkable_connection',
                       source='openstreetmap', attribution=CREDIT,
                       license_url=CREDIT_URL, version=self.network['source']['sha256'])
         if not inside(self.network['bounds'], start) or not inside(self.network['bounds'], end):
             result['status'] = 'outside_coverage'
             return json.dumps(result)
-        starts, start_facility = self._access(start)
-        ends, end_facility = self._access(end)
+        starts, start_facility = self._access(start, start_facility_id)
+        ends, end_facility = self._access(end, end_facility_id)
         if not starts or not ends:
             result['status'] = 'no_ground_match'
             return json.dumps(result)
@@ -84,9 +120,13 @@ class DisplayWalkGeometry:
         if start_facility is not None and start_facility == end_facility:
             return json.dumps(result)
         targets = {i: anchor for i, (anchor, _) in enumerate(ends)}
+        facility_route = start_facility is not None or end_facility is not None
+        route_network = self.ground_network if facility_route else self.network
         best = None
         for i, (a, start_access) in enumerate(starts):
-            found = routes(self.network, a, targets, MAX_DISPLAY_METERS)
+            # A ground entrance does not certify the remaining path's level.
+            # No retry with the all-level view if this explicit policy fails.
+            found = routes(route_network, a, targets, MAX_DISPLAY_METERS)
             for j, (distance, points) in found.items():
                 b, end_access = ends[j]
                 # Never draw a projected connector or an invented indoor route.
@@ -97,7 +137,6 @@ class DisplayWalkGeometry:
                 line = points[first:last + 1]
                 if len(line) < 2:
                     continue
-                facility_route = start_facility is not None or end_facility is not None
                 if facility_route and a.foot == b.foot:
                     continue
                 score = (distance - a.offset - b.offset, i, j)
@@ -113,14 +152,28 @@ class DisplayWalkGeometry:
                 result['endpoint_access'] = [start_access, end_access]
         return json.dumps(result)
 
-    def _access(self, point):
-        # Preserve every successful strict snap (including bus stops). A
-        # reviewed facility is a separate access policy for otherwise
-        # unmatched coordinates, not a wider nearest-road search.
+    def _access(self, point, facility_id=None):
+        if facility_id is not None:
+            row = self.facilities.explicit_group(facility_id)
+            # Radius is an abuse/mistake guard after explicit identity selection,
+            # never a way to infer group membership or relax the ordinary snap.
+            if min(haversine_m(*point, *e['point']) for e in row['entrances']) > row['request_radius_m']:
+                return [], None
+            return self.facilities.anchors(row), row['id']
+        matches = self.facilities.matching(point)
+        # Only an explicit, reviewed representative point may supersede a
+        # successful 15m snap. This avoids snapping a station symbol to an
+        # isolated outdoor fragment inside its building. Ambiguous membership
+        # fails closed; do not silently fall back to a nearby road.
+        if any(self.facilities.prioritizes(row, point) for row in matches):
+            if len(matches) != 1:
+                return [], None
+            row = matches[0]
+            return self.facilities.anchors(row), row['id']
+        # Artifacts without an explicit override retain the original policy.
         anchor = snap(self.network, point)
         if anchor is not None:
             return [(anchor, {'kind': 'ground_projection'})], None
-        matches = self.facilities.matching(point)
         if len(matches) != 1:
             return [], None
         row = matches[0]

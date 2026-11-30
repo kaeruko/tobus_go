@@ -11,6 +11,20 @@ from urllib.parse import urlsplit
 from tokyo_osm_walk import Anchor, cell, inside, unpack_tile
 
 FACILITY_SCHEMA = 'display_walk_facilities/v1'
+GROUP_SCHEMA = 'display_walk_facilities/v2'
+
+
+def _entries(entries, bounds):
+    if not isinstance(entries, list) or not entries:
+        raise ValueError('reviewed OSM points must be nonempty')
+    seen = set()
+    for entry in entries:
+        if (not isinstance(entry, dict) or set(entry) != {'node', 'point', 'evidence_url'}
+                or type(entry['node']) is not int or entry['node'] <= 0 or entry['node'] in seen):
+            raise ValueError('invalid reviewed OSM point')
+        seen.add(entry['node'])
+        _point(entry['point'], bounds)
+        _evidence(entry['evidence_url'])
 
 
 def _point(raw, bounds):
@@ -82,17 +96,39 @@ def _polygon(raw, bounds):
 
 def validate_manifest(network, manifest):
     """Validate reviewed metadata; entrance topology is checked independently."""
-    if (not isinstance(manifest, dict)
-            or set(manifest) != {'schema', 'osm_source_sha256', 'facilities'}
-            or manifest['schema'] != FACILITY_SCHEMA
+    if not isinstance(manifest, dict):
+        raise ValueError('invalid facility manifest')
+    grouped = manifest.get('schema') == GROUP_SCHEMA
+    if (set(manifest) != ({'schema', 'osm_source_sha256', 'facilities', 'groups'} if grouped
+                         else {'schema', 'osm_source_sha256', 'facilities'})
+            or manifest['schema'] not in {FACILITY_SCHEMA, GROUP_SCHEMA}
             or manifest['osm_source_sha256'] != network['source']['sha256']
             or not isinstance(manifest['facilities'], list)
-            or not manifest['facilities']):
+            or (not manifest['facilities'] and not grouped)):
         raise ValueError('invalid facility manifest or OSM source mismatch')
     seen = set()
+    if grouped:
+        if not isinstance(manifest['groups'], list) or not manifest['groups']:
+            raise ValueError('station groups must be nonempty')
+        for group in manifest['groups']:
+            if (not isinstance(group, dict)
+                    or set(group) != {'id', 'osm_relation', 'name', 'evidence_url',
+                                     'station_points', 'entrances', 'request_radius_m'}
+                    or type(group['osm_relation']) is not int or group['osm_relation'] <= 0
+                    or group['id'] != f'osm-stop-area-group-{group["osm_relation"]}'
+                    or group['id'] in seen or not isinstance(group['name'], str) or not group['name'].strip()
+                    or type(group['request_radius_m']) is not int or not 0 < group['request_radius_m'] <= 1500):
+                raise ValueError('invalid reviewed station group')
+            seen.add(group['id'])
+            _evidence(group['evidence_url'])
+            _entries(group['station_points'], network['bounds'])
+            _entries(group['entrances'], network['bounds'])
     for row in manifest['facilities']:
         if (not isinstance(row, dict)
-                or set(row) != {'id', 'polygon', 'evidence_url', 'entrances'}
+                or not {'id', 'polygon', 'evidence_url', 'entrances'} <= set(row)
+                or set(row) - {'id', 'polygon', 'evidence_url', 'entrances', 'access_policy', 'priority_points'}
+                or ('access_policy' in row and row['access_policy'] != 'reviewed_entrances')
+                or ('access_policy' in row) != ('priority_points' in row)
                 or not isinstance(row['id'], str) or not row['id'].strip()
                 or row['id'] in seen
                 or not isinstance(row['entrances'], list) or not row['entrances']):
@@ -100,6 +136,22 @@ def validate_manifest(network, manifest):
         seen.add(row['id'])
         _evidence(row['evidence_url'])
         ring = _polygon(row['polygon'], network['bounds'])
+        if 'priority_points' in row:
+            points = row['priority_points']
+            if not isinstance(points, list) or not points:
+                raise ValueError('entrance priority requires reviewed representative points')
+            point_ids, coordinates = set(), set()
+            for point in points:
+                if (not isinstance(point, dict) or set(point) != {'node', 'point', 'evidence_url'}
+                        or type(point['node']) is not int or point['node'] <= 0
+                        or point['node'] in point_ids):
+                    raise ValueError('invalid reviewed representative point')
+                coordinate = _point(point['point'], network['bounds'])
+                if coordinate in coordinates or not contains(ring, coordinate):
+                    raise ValueError('duplicate or outside representative point')
+                _evidence(point['evidence_url'])
+                point_ids.add(point['node'])
+                coordinates.add(coordinate)
         nodes = set()
         for entry in row['entrances']:
             if (not isinstance(entry, dict)
@@ -128,7 +180,7 @@ def entrance_anchor(network, entry):
 
 
 def validate_entrances(network, manifest):
-    for row in manifest['facilities']:
+    for row in manifest['facilities'] + manifest.get('groups', []):
         for entry in row['entrances']:
             entrance_anchor(network, entry)
 
@@ -137,8 +189,10 @@ class ReviewedFacilityAccess:
     def __init__(self, network, manifest):
         self.network = network
         self.rows = []
+        self.groups = {}
         if manifest is not None:
             validate_manifest(network, manifest)
+            self.groups = {row['id']: row for row in manifest.get('groups', [])}
             for row in manifest['facilities']:
                 ring = row['polygon']
                 ys, xs = zip(*ring)
@@ -155,3 +209,22 @@ class ReviewedFacilityAccess:
                  {'kind': 'reviewed_facility_entrance', 'facility_id': row['id'],
                   'osm_node_id': entry['node']})
                 for entry in sorted(row['entrances'], key=lambda e: e['node'])]
+
+    def explicit_group(self, group_id):
+        if group_id not in self.groups:
+            raise ValueError('unknown reviewed station group')
+        return self.groups[group_id]
+
+    def group_catalog(self):
+        return [dict(id=row['id'], name=row['name'],
+                     station_points=[p['point'] for p in row['station_points']],
+                     entrance_points=[p['point'] for p in row['entrances']],
+                     request_radius_m=row['request_radius_m'])
+                for row in sorted(self.groups.values(), key=lambda r: r['id'])]
+
+    @staticmethod
+    def prioritizes(row, point):
+        # Exact reviewed OSM station points only: a polygon can also contain a
+        # different operator's entrance or a shop. Never use distance here.
+        return (row.get('access_policy') == 'reviewed_entrances'
+                and any(tuple(p['point']) == tuple(point) for p in row['priority_points']))
