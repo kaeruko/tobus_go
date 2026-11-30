@@ -1,0 +1,122 @@
+{
+  "inventory_sha256": "e66ce562b3a10f8de93a1d3781530c201fa77790a4caa68dbe4ddeb1e5ae254e",
+  "stations": [
+    {
+      "name": "池袋",
+      "osm_relation": 9240282,
+      "reviewed_stop_areas": [
+        9241362,
+        10032628,
+        7967610,
+        9240336,
+        9240281,
+        9240292
+      ],
+      "request_radius_m": 500,
+      "excluded_entrances": {},
+      "rationale": "Pinned OSM group ancestry and railway station members reviewed; bus-only areas excluded. Outside railway-area membership, restrictions, closure and non-ground levels fail closed. Ground segment only; indoor access is not represented."
+    },
+    {
+      "name": "新橋",
+      "osm_relation": 9244444,
+      "reviewed_stop_areas": [
+        9244443,
+        9199673,
+        9244995,
+        9243781
+      ],
+      "request_radius_m": 500,
+      "excluded_entrances": {},
+      "rationale": "Pinned OSM group ancestry and railway station members reviewed; bus-only areas excluded. Outside railway-area membership, restrictions, closure and non-ground levels fail closed. Ground segment only; indoor access is not represented."
+    },
+    {
+      "name": "浅草",
+      "osm_relation": 9256952,
+      "reviewed_stop_areas": [
+        9256763,
+        9256764,
+        9256951
+      ],
+      "request_radius_m": 500,
+      "excluded_entrances": {},
+      "rationale": "Pinned OSM group ancestry and railway station members reviewed; bus-only areas excluded. Outside railway-area membership, restrictions, closure and non-ground levels fail closed. Ground segment only; indoor access is not represented."
+    },
+    {
+      "name": "押上",
+      "osm_relation": 9437473,
+      "reviewed_stop_areas": [
+        9437472,
+        7989475
+      ],
+      "request_radius_m": 500,
+      "excluded_entrances": {},
+      "rationale": "Pinned OSM group ancestry and railway station members reviewed; bus-only areas excluded. Outside railway-area membership, restrictions, closure and non-ground levels fail closed. Ground segment only; indoor access is not represented."
+    },
+    {
+      "name": "東京",
+      "osm_relation": 9333571,
+      "reviewed_stop_areas": [
+        21358749,
+        16660375,
+        16660374,
+        9333557,
+        9191841
+      ],
+      "request_radius_m": 500,
+      "excluded_entrances": {},
+      "rationale": "Pinned OSM group ancestry and railway station members reviewed; bus-only areas excluded. Outside railway-area membership, restrictions, closure and non-ground levels fail closed. Ground segment only; indoor access is not represented."
+    },
+    {
+      "name": "新宿",
+      "osm_relation": 11641027,
+      "reviewed_stop_areas": [
+        9330445,
+        9186369,
+        7929876,
+        9330367,
+        9186325,
+        9186264
+      ],
+      "request_radius_m": 500,
+      "excluded_entrances": {
+        "5995890355": "Shopping-mall entrance: indoor access to the selected station is not independently verified",
+        "5995890356": "Shopping-mall entrance: indoor access to the selected station is not independently verified",
+        "5995890363": "Shopping-mall entrance: indoor access to the selected station is not independently verified",
+        "5995890364": "Shopping-mall entrance: indoor access to the selected station is not independently verified",
+        "5995890365": "Shopping-mall entrance: indoor access to the selected station is not independently verified",
+        "5995890366": "Shopping-mall entrance: indoor access to the selected station is not independently verified",
+        "5995890367": "Shopping-mall entrance: indoor access to the selected station is not independently verified",
+        "5995890368": "Shopping-mall entrance: indoor access to the selected station is not independently verified",
+        "5995890370": "Shopping-mall entrance: indoor access to the selected station is not independently verified",
+        "5995890372": "Shopping-mall entrance: indoor access to the selected station is not independently verified",
+        "5995890373": "Shopping-mall entrance: indoor access to the selected station is not independently verified",
+        "5995890374": "Shopping-mall entrance: indoor access to the selected station is not independently verified",
+        "5995890375": "Shopping-mall entrance: indoor access to the selected station is not independently verified",
+        "5995890376": "Shopping-mall entrance: indoor access to the selected station is not independently verified",
+        "5995890377": "Shopping-mall entrance: indoor access to the selected station is not independently verified",
+        "5995890378": "Shopping-mall entrance: indoor access to the selected station is not independently verified",
+        "5995890379": "Shopping-mall entrance: indoor access to the selected station is not independently verified",
+        "5995890380": "Shopping-mall entrance: indoor access to the selected station is not independently verified",
+        "11250649693": "Shopping-mall entrance: indoor access to the selected station is not independently verified",
+        "11250649699": "Shopping-mall entrance: indoor access to the selected station is not independently verified",
+        "11311324895": "Shopping-mall entrance: indoor access to the selected station is not independently verified",
+        "11311324954": "Shopping-mall entrance: indoor access to the selected station is not independently verified"
+      },
+      "rationale": "Pinned OSM group ancestry and railway station members reviewed; bus-only areas excluded. Outside railway-area membership, restrictions, closure and non-ground levels fail closed. Ground segment only; indoor access is not represented."
+    },
+    {
+      "name": "渋谷",
+      "osm_relation": 9231615,
+      "reviewed_stop_areas": [
+        9231614,
+        7966819,
+        9232091,
+        9232101,
+        9231982
+      ],
+      "request_radius_m": 500,
+      "excluded_entrances": {},
+      "rationale": "Pinned OSM group ancestry and railway station members reviewed; bus-only areas excluded. Outside railway-area membership, restrictions, closure and non-ground levels fail closed. Ground segment only; indoor access is not represented."
+    }
+  ]
+}

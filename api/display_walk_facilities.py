@@ -12,6 +12,8 @@ from tokyo_osm_walk import Anchor, cell, inside, unpack_tile
 
 FACILITY_SCHEMA = 'display_walk_facilities/v1'
 GROUP_SCHEMA = 'display_walk_facilities/v2'
+OBJECT_SCHEMA = 'display_walk_facilities/v3'
+GROUP_SCHEMAS = {GROUP_SCHEMA, OBJECT_SCHEMA}
 
 
 def _entries(entries, bounds):
@@ -98,27 +100,38 @@ def validate_manifest(network, manifest):
     """Validate reviewed metadata; entrance topology is checked independently."""
     if not isinstance(manifest, dict):
         raise ValueError('invalid facility manifest')
-    grouped = manifest.get('schema') == GROUP_SCHEMA
+    grouped = manifest.get('schema') in GROUP_SCHEMAS
     if (set(manifest) != ({'schema', 'osm_source_sha256', 'facilities', 'groups'} if grouped
                          else {'schema', 'osm_source_sha256', 'facilities'})
-            or manifest['schema'] not in {FACILITY_SCHEMA, GROUP_SCHEMA}
+            or manifest['schema'] not in {FACILITY_SCHEMA, *GROUP_SCHEMAS}
             or manifest['osm_source_sha256'] != network['source']['sha256']
             or not isinstance(manifest['facilities'], list)
             or (not manifest['facilities'] and not grouped)):
         raise ValueError('invalid facility manifest or OSM source mismatch')
     seen = set()
     if grouped:
-        if not isinstance(manifest['groups'], list) or not manifest['groups']:
+        if not isinstance(manifest['groups'], list) or (not manifest['groups'] and manifest['schema'] == GROUP_SCHEMA):
             raise ValueError('station groups must be nonempty')
         for group in manifest['groups']:
+            object_group = manifest['schema'] == OBJECT_SCHEMA and isinstance(group, dict) and 'osm_object' in group
+            identity_keys = {'osm_object'} if object_group else {'osm_relation'}
             if (not isinstance(group, dict)
-                    or set(group) != {'id', 'osm_relation', 'name', 'evidence_url',
-                                     'station_points', 'entrances', 'request_radius_m'}
-                    or type(group['osm_relation']) is not int or group['osm_relation'] <= 0
-                    or group['id'] != f'osm-stop-area-group-{group["osm_relation"]}'
+                    or set(group) != {'id', 'name', 'evidence_url',
+                                     'station_points', 'entrances', 'request_radius_m'} | identity_keys
                     or group['id'] in seen or not isinstance(group['name'], str) or not group['name'].strip()
                     or type(group['request_radius_m']) is not int or not 0 < group['request_radius_m'] <= 1500):
                 raise ValueError('invalid reviewed station group')
+            if object_group:
+                obj = group['osm_object']
+                if (not isinstance(obj, dict) or set(obj) != {'type', 'id'}
+                        or obj['type'] not in {'node', 'way', 'relation'}
+                        or type(obj['id']) is not int or obj['id'] <= 0
+                        or group['id'] != f'osm-{obj["type"]}-{obj["id"]}'
+                        or group['evidence_url'] != f'https://www.openstreetmap.org/{obj["type"]}/{obj["id"]}'):
+                    raise ValueError('invalid explicit OSM object identity')
+            elif (type(group['osm_relation']) is not int or group['osm_relation'] <= 0
+                  or group['id'] != f'osm-stop-area-group-{group["osm_relation"]}'):
+                raise ValueError('invalid explicit station group identity')
             seen.add(group['id'])
             _evidence(group['evidence_url'])
             _entries(group['station_points'], network['bounds'])

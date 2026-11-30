@@ -13,11 +13,12 @@ from pathlib import Path
 
 from tokyo_osm_walk import CREDIT, CREDIT_URL, RECORD, inside, routes, snap
 from walking_access import haversine_m
-from display_walk_facilities import GROUP_SCHEMA, ReviewedFacilityAccess, validate_manifest, validate_entrances
+from display_walk_facilities import GROUP_SCHEMAS, OBJECT_SCHEMA, ReviewedFacilityAccess, validate_manifest, validate_entrances
 
 SCHEMA = 'display_walk_geometry/v1'
 FACILITY_ARTIFACT_SCHEMA = 'display_walk_geometry/v2'
 GROUP_ARTIFACT_SCHEMA = 'display_walk_geometry/v3'
+OBJECT_ARTIFACT_SCHEMA = 'display_walk_geometry/v4'
 MAX_DISPLAY_METERS = 1500
 
 
@@ -53,8 +54,8 @@ def write_network(network, output, *, facilities=None):
         validate_manifest(network, facilities)
         validate_entrances(network, facilities)
         payload.update(schema=FACILITY_ARTIFACT_SCHEMA, facilities=facilities)
-        if facilities['schema'] == GROUP_SCHEMA:
-            payload['schema'] = GROUP_ARTIFACT_SCHEMA
+        if facilities['schema'] in GROUP_SCHEMAS:
+            payload['schema'] = OBJECT_ARTIFACT_SCHEMA if facilities['schema'] == OBJECT_SCHEMA else GROUP_ARTIFACT_SCHEMA
     data = gzip.compress(json.dumps(payload, sort_keys=True).encode(), mtime=0)
     Path(output).write_bytes(data)
     return hashlib.sha256(data).hexdigest()
@@ -65,10 +66,10 @@ def load_network(path, expected_sha256):
     if not expected_sha256 or hashlib.sha256(raw).hexdigest() != expected_sha256:
         raise ValueError('Display geometry artifact checksum mismatch')
     data = json.loads(gzip.decompress(raw))
-    if data['schema'] not in {SCHEMA, FACILITY_ARTIFACT_SCHEMA, GROUP_ARTIFACT_SCHEMA} or len(data['bounds']) != 4:
+    if data['schema'] not in {SCHEMA, FACILITY_ARTIFACT_SCHEMA, GROUP_ARTIFACT_SCHEMA, OBJECT_ARTIFACT_SCHEMA} or len(data['bounds']) != 4:
         raise ValueError('Invalid display geometry artifact')
     expected_keys = {'schema', 'bounds', 'source', 'tiles'}
-    if data['schema'] in {FACILITY_ARTIFACT_SCHEMA, GROUP_ARTIFACT_SCHEMA}:
+    if data['schema'] in {FACILITY_ARTIFACT_SCHEMA, GROUP_ARTIFACT_SCHEMA, OBJECT_ARTIFACT_SCHEMA}:
         expected_keys.add('facilities')
     if set(data) != expected_keys:
         raise ValueError('Invalid display geometry artifact fields')
@@ -77,9 +78,11 @@ def load_network(path, expected_sha256):
     # through the existing bounded tile cache; expanding every service-area tile
     # here delays the first display request without helping that request.
     network = dict(bounds=data['bounds'], source=data['source'], tiles=tiles)
-    if data['schema'] in {FACILITY_ARTIFACT_SCHEMA, GROUP_ARTIFACT_SCHEMA}:
+    if data['schema'] in {FACILITY_ARTIFACT_SCHEMA, GROUP_ARTIFACT_SCHEMA, OBJECT_ARTIFACT_SCHEMA}:
         network['facilities'] = validate_manifest(network, data['facilities'])
-        if (data['schema'] == GROUP_ARTIFACT_SCHEMA) != (data['facilities']['schema'] == GROUP_SCHEMA):
+        expected_schema = (OBJECT_ARTIFACT_SCHEMA if data['facilities']['schema'] == OBJECT_SCHEMA else
+                           GROUP_ARTIFACT_SCHEMA if data['facilities']['schema'] in GROUP_SCHEMAS else FACILITY_ARTIFACT_SCHEMA)
+        if data['schema'] != expected_schema:
             raise ValueError('incompatible facility artifact schema')
     return network
 

@@ -10,6 +10,25 @@ import 'package:toeigo/core/api_client.dart';
 import 'package:toeigo/services/display_walk_geometry_service.dart';
 
 void main() {
+  test(
+    'generic OSM transport identities are accepted without nearest-name merging',
+    () {
+      for (final kind in ['node', 'way', 'relation']) {
+        final row = <String, dynamic>{
+          'id': 'osm-$kind-123',
+          'name': 'Transport facility',
+          'request_radius_m': 500,
+          'entrance_points': [
+            [35.0, 139.0],
+          ],
+        };
+        expect(DisplayWalkFacility.fromJson(row).id, 'osm-$kind-123');
+        row['id'] = 'nearest-station-123';
+        expect(() => DisplayWalkFacility.fromJson(row), throwsFormatException);
+      }
+    },
+  );
+
   const a = LatLng(35, 139);
   const b = LatLng(35.001, 139.001);
   http.Response available() => http.Response(

@@ -35,7 +35,9 @@ class DisplayWalkFacility {
     final radius = json['request_radius_m'];
     final raw = json['entrance_points'];
     if (id is! String ||
-        !RegExp(r'^osm-stop-area-group-[1-9][0-9]*$').hasMatch(id) ||
+        !RegExp(
+          r'^osm-(stop-area-group|node|way|relation)-[1-9][0-9]*$',
+        ).hasMatch(id) ||
         name is! String ||
         name.trim().isEmpty ||
         radius is! int ||
