@@ -98,6 +98,67 @@ class DisplayGeometryTest(unittest.TestCase):
             self.assertEqual(result['status'], expected)
             self.assertNotIn('points', result)
 
+    def test_reviewed_facility_entrance_and_existing_ground_snap(self):
+        net = fixture()
+        # Facility center is >15m from the walk network. A real OSM ground node
+        # is on the boundary. The other entrance is disconnected.
+        manifest = {
+            'schema': 'display_walk_facilities/v1',
+            'osm_source_sha256': 'fixture-v1',
+            'facilities': [{
+                'id': 'fixture-station',
+                'polygon': [[35.0, 139.0], [35.0, 139.001],
+                            [35.003, 139.004], [35.003, 139.0], [35.0, 139.0]],
+                'evidence_url': 'https://example.org/fixture',
+                'entrances': [
+                    {'node': 1, 'point': [35.0, 139.0],
+                     'evidence_url': 'https://example.org/entrance-1'},
+                    {'node': 4, 'point': [35.003, 139.003],
+                     'evidence_url': 'https://example.org/entrance-4'},
+                ],
+            }],
+        }
+        center = (35.002, 139.0005)
+        target = (35.001, 139.001)
+        self.assertEqual(DisplayWalkGeometry(net).geometry(center, target)['status'],
+                         'no_ground_match')
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'facility.json.gz'
+            digest = write_network(net, path, facilities=manifest)
+            loaded = load_network(path, digest)
+            service = DisplayWalkGeometry(loaded)
+            result = service.geometry(center, target)
+            self.assertEqual(result['status'], 'available')
+            self.assertEqual(result['points'], [[35.0, 139.0],
+                                                [35.0, 139.001],
+                                                [35.001, 139.001]])
+            self.assertEqual(result['endpoint_access'][0]['osm_node_id'], 1)
+            self.assertGreater(result['endpoint_offsets_m'][0], 15)
+            self.assertNotIn(list(center), result['points'])
+            self.assertEqual(service.geometry(target, center)['status'],
+                             'no_walkable_connection')
+            self.assertEqual(service.geometry(center, (35.0025, 139.0005))['status'],
+                             'no_walkable_connection')
+            self.assertEqual(service.geometry((35.0, 139.0), target),
+                             DisplayWalkGeometry(net).geometry((35.0, 139.0), target))
+            self.assertEqual(service.geometry((35.004, 139.0), target)['status'],
+                             'no_ground_match')
+        ambiguous = copy.deepcopy(manifest)
+        second = copy.deepcopy(ambiguous['facilities'][0])
+        second['id'] = 'overlap'
+        ambiguous['facilities'].append(second)
+        self.assertEqual(DisplayWalkGeometry(dict(net, facilities=ambiguous))
+                         .geometry(center, target)['status'], 'no_ground_match')
+        for bad in ('source', 'node'):
+            invalid = copy.deepcopy(manifest)
+            if bad == 'source':
+                invalid['osm_source_sha256'] = 'different'
+            else:
+                invalid['facilities'][0]['entrances'][0]['node'] = 999
+            with tempfile.TemporaryDirectory() as tmp:
+                with self.assertRaises(ValueError):
+                    write_network(net, Path(tmp) / 'invalid.json.gz', facilities=invalid)
+
     def test_artifact_requires_exact_sha(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'network.json.gz'
