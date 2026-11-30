@@ -19,3 +19,7 @@ JavaScript文字列置換の特殊展開で後続ソースが重複していた�
 5b4e340の正常版に意図した2変更（新partition ID正規表現・100文字上限）
 のみをリテラル置換で適用し、現行ファイルの正常prefixと完全一致を確認、
 重複suffixだけを除去した。新CIとFlutter実行は未確認。
+
+## 2026-12-01 再検証
+
+利用者の明示承認によりendpoint_offsets_mの隣接floatだけを許容し、固定66件・並列・最終メモリ・旧image比較を完了。[仕様と結果](osm-http-endpoint-offset-ulp-validation-2026-12-01.md)を参照。本文の停止記録は当時の原本として維持する。本番は未反映。

@@ -17,3 +17,7 @@ elapsed_secondsのみ正規化）。候補は固定サンプルの実HTTP完全�
 catalog応答、RSS/cgroupを保存。単一試行の結果はAWS cold p99ではない。
 startupと初回OSMは別指標。端末4秒超過は集計し、隠さない。
 このコードは未実行・CI未確認。AWS・公開データ・アプリ配布は未変更。
+
+## 2026-12-01 再検証
+
+利用者の明示承認によりendpoint_offsets_mの隣接floatだけを許容し、固定66件・並列・最終メモリ・旧image比較を完了。[仕様と結果](osm-http-endpoint-offset-ulp-validation-2026-12-01.md)を参照。本文の停止記録は当時の原本として維持する。本番は未反映。

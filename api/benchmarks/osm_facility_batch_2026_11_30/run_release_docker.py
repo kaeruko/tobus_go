@@ -21,6 +21,7 @@ from benchmarks.osm_facility_batch_2026_11_30.prepare_release_candidate import P
 from benchmarks.osm_facility_batch_2026_11_30.verify_review_policy import INPUTS
 from display_walk_geometry import DisplayWalkGeometry, load_network
 from tokyo_osm_walk import CREDIT, CREDIT_URL
+from benchmarks.osm_facility_batch_2026_11_30.http_compare import compare_geometry
 
 CANDIDATE_SHA = '916ec00092fb085a7ef0018c07d4b8503194899b390b17c6062960da698bcba9'
 BASELINE = 'toeigo-osm-coexisting-release:20261130'
@@ -140,9 +141,16 @@ def main():
     if network['facilities'] != plan['manifest']:
         raise ValueError('candidate manifest mismatch')
     cases, catalog = make_cases(plan, args.review, network)
+    if len(cases) != 66:
+        raise ValueError('frozen 66 HTTP cases required')
+    previous = ROOT/'.automation/osm-facility-batch-2026-11-30/docker-validation-1/http-expectations.json'
+    if json.dumps(json.loads(previous.read_text(encoding='utf8')),sort_keys=True) != json.dumps(dict(cases=cases,catalog=catalog),sort_keys=True):
+        raise ValueError('frozen HTTP expected values changed')
     args.output.mkdir(parents=True)
     out = args.output.resolve()
     save(out/'http-expectations.json', dict(cases=cases, catalog=catalog))
+    if digest(out/'http-expectations.json') != digest(previous):
+        raise ValueError('frozen expected-value bytes changed')
     context = out/'context'
     context.mkdir()
     for path in OVERLAY:
@@ -164,14 +172,34 @@ def main():
                         '-t',image,str(context)], cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, check=True)
     built = json.loads(command('docker','image','inspect',image))[0]
     save(out/'image-identities.json', dict(baseline=baseline['Id'],candidate=built['Id']))
-    old = probe.trial('baseline', baseline['Id'], False, output_dir=out)
+    ordinary = [{k:v for k,v in row.items() if k!='response'} for row in cases
+                if not any(row.get(k) for k in ('start_facility_id','end_facility_id'))]
+    if len(ordinary) != 12:
+        raise ValueError('12 identical ordinary performance requests required')
+    reference_script = '''import json,os,sys
+sys.path.insert(0,'/var/task')
+from display_walk_geometry import DisplayWalkGeometry,load_network
+s=DisplayWalkGeometry(load_network(os.environ['OSM_DISPLAY_NETWORK_PATH'],os.environ['OSM_DISPLAY_NETWORK_SHA256']))
+rows=json.load(sys.stdin)
+for r in rows:r['response']=s.geometry(r['start'],r['end'])
+print(json.dumps(rows))
+'''
+    reference=subprocess.run(['docker','run','--rm','-i','--network=none','--read-only',
+        '--entrypoint','/var/lang/bin/python',baseline['Id'],'-c',reference_script],
+        input=json.dumps(ordinary),capture_output=True,text=True,encoding='utf8',check=True)
+    old_cases=json.loads(reference.stdout)
+    if [{k:v for k,v in r.items() if k!='response'} for r in old_cases] != ordinary:
+        raise ValueError('baseline performance inputs changed')
+    save(out/'baseline-http-expectations.json',old_cases)
+    old = probe.trial('baseline', baseline['Id'], True, geometry_cases=old_cases,
+                      output_dir=out,geometry_comparator=compare_geometry)
     new = probe.trial('candidate', built['Id'], True, geometry_cases=cases,
-                      facility_catalog=True, expected_catalog=catalog, output_dir=out)
+                      facility_catalog=True, expected_catalog=catalog, output_dir=out,
+                      geometry_comparator=compare_geometry)
     if [probe.normalized(r['body']) for r in old['search_before']] != [probe.normalized(r['body']) for r in new['search_before']]:
         raise ValueError('baseline/candidate journey difference')
-    for expected, actual in zip([cases[i%len(cases)] for i in range(32)], new['concurrent'][:32], strict=True):
-        if actual['http'] != 200 or actual['body'] != expected['response']:
-            raise ValueError('concurrent geometry mismatch')
+    if new['concurrent_geometry_validated'] != 32:
+        raise ValueError('concurrent geometry not fully validated')
     if probe.normalized(new['concurrent'][-1]['body']) != probe.normalized(new['search_before'][0]['body']):
         raise ValueError('concurrent search mismatch')
     summary = dict(passed=True, production_changed=False, deployment_authorized=False,
@@ -187,6 +215,20 @@ def main():
                    concurrent_search_ms=new['concurrent'][-1]['ms'],
                    baseline_search_ms=[r['ms'] for r in old['search_before']],
                    candidate_search_ms=[r['ms'] for r in new['search_before']])
+    summary['comparison_policy']='endpoint_offsets_m elements only: adjacent finite float <= 1 ULP; all other geometry JSON strict'
+    summary['accepted_offset_differences']=new['offset_ulp_differences']
+    summary['baseline_accepted_offset_differences']=old['offset_ulp_differences']
+    summary['baseline_first_geometry_ms']=old['geometry_cold']['ms']
+    summary['shared_ordinary_cases']=len(ordinary)
+    summary['baseline_ordinary_uncached']=timing(old['geometry_cases'][1:])
+    shared_new=[actual for row,actual in zip(cases,new['geometry_cases'],strict=True)
+                if not any(row.get(k) for k in ('start_facility_id','end_facility_id'))]
+    # The baseline's first ordinary OD was its cold request. Compare the same
+    # remaining 11 ODs, not 11 old requests against 12 new requests.
+    summary['candidate_ordinary_uncached']=timing(shared_new[1:])
+    summary['shared_ordinary_uncached_indices']=list(range(1,len(ordinary)))
+    summary['baseline_ordinary_warm']=timing(old['ordinary_warm'])
+    summary['candidate_ordinary_warm']=timing(new['ordinary_warm'])
     save(out/'summary.json', summary)
     print(json.dumps(summary, ensure_ascii=False))
 

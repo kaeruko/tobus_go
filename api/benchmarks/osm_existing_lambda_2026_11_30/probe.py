@@ -5,7 +5,7 @@ Read-only traffic files must match traffic-inputs/verification.json. Real app
 factory and existing /route are used; no network credentials or graph changes.
 All output is preserved beneath .automation/osm-existing-lambda-deploy-2026-11-30.
 """
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import argparse
 import hashlib
 import json
@@ -45,7 +45,7 @@ def normalized(value):
 
 
 def trial(label,image,geometry, *, geometry_cases=None, facility_catalog=False,
-          output_dir=None, expected_catalog=None):
+          output_dir=None, expected_catalog=None, geometry_comparator=None):
     output_dir = FOLDER if output_dir is None else Path(output_dir)
     out=output_dir/(label+'.json')
     assert not out.exists(), 'Use a fresh label; preserve previous trials'
@@ -79,6 +79,13 @@ def trial(label,image,geometry, *, geometry_cases=None, facility_catalog=False,
         result['search_before']=[request('/route',query) for query in QUERIES]
         assert all(row['http']==200 and row['body'].get('candidates') for row in result['search_before']), result['search_before']
         if geometry:
+            result['offset_ulp_differences']=[]
+            def compare(expected,actual,stage,index):
+                if geometry_comparator is None:
+                    assert actual==expected
+                else:
+                    differences=geometry_comparator(expected,actual)
+                    result['offset_ulp_differences'].extend(dict(stage=stage,case_index=index,**d) for d in differences)
             cases=geometry_cases if geometry_cases is not None else json.loads((ROOT/'.automation/osm-display-review-2026-11-29/full-area-integration/fixed-case-responses.json').read_text())
             def path(row):
                 a,b=row['start'],row['end']
@@ -86,10 +93,14 @@ def trial(label,image,geometry, *, geometry_cases=None, facility_catalog=False,
                 query.update({k:row[k] for k in ('start_facility_id','end_facility_id') if row.get(k)})
                 return '/display/walk-geometry?'+urllib.parse.urlencode(query)
             result['geometry_cold']=request(path(cases[0]))
-            assert result['geometry_cold']['body']==cases[0]['response']
-            result['geometry_cases']=[request(path(row)) for row in cases]
-            for expected,actual in zip(cases,result['geometry_cases'],strict=True):
-                assert actual['http']==200 and actual['body']==expected['response']
+            assert result['geometry_cold']['http']==200
+            compare(cases[0]['response'],result['geometry_cold']['body'],'cold',0)
+            result['geometry_cases']=[]
+            for index,expected in enumerate(cases):
+                actual=request(path(expected))
+                result['geometry_cases'].append(actual)
+                assert actual['http']==200
+                compare(expected['response'],actual['body'],'sequential',index)
             if facility_catalog:
                 result['facility_catalog']=request('/display/walk-facilities')
                 catalog=result['facility_catalog']
@@ -97,17 +108,39 @@ def trial(label,image,geometry, *, geometry_cases=None, facility_catalog=False,
                 assert catalog['body']['source']=='openstreetmap'
                 assert catalog['body']['attribution']==cases[0]['response']['attribution']
                 assert catalog['body']['license_url']==cases[0]['response']['license_url']
-                if expected_catalog is not None and catalog['body'] != expected_catalog:
-                    raise ValueError('candidate catalog response differs from validated artifact')
+                if expected_catalog is not None:
+                    if geometry_comparator is None:
+                        if catalog['body'] != expected_catalog:
+                            raise ValueError('candidate catalog response differs from validated artifact')
+                    elif geometry_comparator(expected_catalog,catalog['body']):
+                        raise ValueError('catalog must be entirely exact')
                 known={g['id'] for g in catalog['body']['groups']}
                 assert all(row[k] in known for row in cases for k in ('start_facility_id','end_facility_id') if row.get(k))
                 result['unknown_facility']=request(path(dict(cases[0],end_facility_id='unknown')))
-                assert result['unknown_facility']['http']==422 and result['unknown_facility']['body']['status']=='unreviewed_facility'
+                assert result['unknown_facility']['http']==422 and result['unknown_facility']['body']=={'status':'unreviewed_facility'}
+            result['ordinary_warm']=[]
+            for index,row in enumerate(cases):
+                if not any(row.get(k) for k in ('start_facility_id','end_facility_id')):
+                    actual=request(path(row))
+                    assert actual['http']==200
+                    compare(row['response'],actual['body'],'ordinary_warm',index)
+                    result['ordinary_warm'].append(actual)
             with ThreadPoolExecutor(max_workers=8) as pool:
                 futures=[pool.submit(request,path(cases[i%len(cases)])) for i in range(32)]
                 futures.append(pool.submit(request,'/route',QUERIES[0]))
-                result['concurrent']=[future.result() for future in futures]
-            assert all(row['http']==200 for row in result['concurrent'])
+                indices={future:index for index,future in enumerate(futures)}
+                result['concurrent']=[None]*len(futures)
+                try:
+                    for future in as_completed(futures):
+                        index=indices[future];actual=future.result()
+                        result['concurrent'][index]=actual
+                        assert actual['http']==200
+                        if index<32:
+                            compare(cases[index%len(cases)]['response'],actual['body'],'concurrent',index%len(cases))
+                except BaseException:
+                    for future in futures:future.cancel()
+                    raise
+            result['concurrent_geometry_validated']=32
         result['search_after']=[request('/route',query) for query in QUERIES]
         assert all(normalized(a['body'])==normalized(b['body']) for a,b in zip(result['search_before'],result['search_after'],strict=True)), 'Journey payload changed'
         result['after']=request('/profile/health')['body']
