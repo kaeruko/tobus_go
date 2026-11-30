@@ -39,7 +39,7 @@ class DisplayWalkFacility {
     if (id is! String ||
         id.length > 100 ||
         !RegExp(
-          r'^osm-((stop-area-group|node|way|relation)-[1-9][0-9]*|station-partition-[1-9][0-9]*(-[1-9][0-9]*)+)
+          r'^osm-((stop-area-group|node|way|relation)-[1-9][0-9]*|station-partition-[1-9][0-9]*(-[1-9][0-9]*)+)$',
         ).hasMatch(id) ||
         name is! String ||
         name.trim().isEmpty ||
