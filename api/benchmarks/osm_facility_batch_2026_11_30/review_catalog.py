@@ -120,6 +120,85 @@ def inspect(manifest, inventory, supplement, audit):
     return results
 
 
+def prepare_candidates(rows, inventory, manifest):
+    """Build diagnostic destinations with stable evidence-derived keys.
+
+    Labels are not identity. No proximity merge, no cross-parent merge, no
+    generated station names for unnamed buildings. A literal subtitle can be
+    folded only with an exact shared station Wikidata tag.
+    """
+    import copy
+    nodes = {r['id']: r for r in inventory['nodes']}
+    groups = {r['id']: r for r in manifest['groups']}
+    candidates, aliases = [], []
+    for row in rows:
+        original = groups[row['id']]
+        parts = copy.deepcopy(row['partitions'])
+        if len(parts) == 2:
+            a, b = sorted(parts, key=lambda p: len(p['name']))
+            suffix = b['name'][len(a['name']):]
+            if (b['name'].startswith(a['name']) and suffix.startswith('〈')
+                    and suffix.endswith('〉') and a['area_ids'] and b['area_ids']):
+                identities = [
+                    {nodes[n]['tags'].get('wikidata') for n in part['station_nodes']}
+                    for part in (a, b)
+                ]
+                if len(identities[0]) == 1 and identities[0] == identities[1] and None not in identities[0]:
+                    parts = [dict(
+                        name=a['name'], aliases=[b['name']],
+                        **{field: sorted(set(a[field]) | set(b[field]))
+                           for field in ('area_ids', 'station_nodes', 'entrance_nodes')},
+                    )]
+                    aliases.append(dict(source=row['id'], names=[a['name'], b['name']],
+                                        wikidata=next(iter(identities[0]))))
+        for part in parts:
+            areas = part['area_ids']
+            # Diagnostic stable key: unchanged original retains its identity,
+            # partitions are keyed by the explicit parent + ordered child IDs.
+            key = row['id'] + '/' + ('-'.join(map(str, areas)) if areas else 'original')
+            station_points = [p for p in original['station_points'] if p['node'] in part['station_nodes']]
+            entrances = [p for p in original['entrances'] if p['node'] in part['entrance_nodes']]
+            if (len(station_points) != len(part['station_nodes'])
+                    or len(entrances) != len(part['entrance_nodes'])
+                    or not station_points or not entrances):
+                raise ValueError(f'partition evidence mismatch: {key}')
+            same_scope = (len(station_points) == len(original['station_points'])
+                          and len(entrances) == len(original['entrances'])
+                          and row['action'] in {'retain', 'rename'})
+            candidates.append(dict(
+                **part, key=key, source_id=row['id'], label=part['name'],
+                station_points=station_points, entrances=entrances,
+                request_radius_m=original['request_radius_m'],
+                retains_original_scope=same_scope,
+            ))
+    names = defaultdict(list)
+    for part in candidates:
+        names[part['name']].append(part)
+    for name, parts in names.items():
+        if len(parts) == 1:
+            continue
+        for part in parts:
+            operators = sorted({
+                nodes[n]['tags'].get('operator')
+                for n in part['station_nodes'] if n in nodes
+            } - {None})
+            if operators:
+                detail = '・'.join(operators)
+            else:
+                tags = [nodes[n]['tags'] for n in part['entrance_nodes'] if n in nodes]
+                entrance_names = sorted({t.get('name:ja') or t.get('name') or t.get('ref')
+                                         for t in tags} - {None})
+                if not entrance_names:
+                    raise ValueError(f'no evidence to distinguish duplicate destination: {part["key"]}')
+                detail = '入口：' + '・'.join(entrance_names)
+            part['label'] = f'{name}（{detail}）'
+    if len({p['key'] for p in candidates}) != len(candidates):
+        raise ValueError('duplicate partition key')
+    if len({p['label'] for p in candidates}) != len(candidates):
+        raise ValueError('duplicate destination labels require additional evidence')
+    return candidates, aliases
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for key in INPUTS:
