@@ -44,8 +44,10 @@ def normalized(value):
     return value
 
 
-def trial(label,image,geometry, *, geometry_cases=None, facility_catalog=False):
-    out=FOLDER/(label+'.json')
+def trial(label,image,geometry, *, geometry_cases=None, facility_catalog=False,
+          output_dir=None, expected_catalog=None):
+    output_dir = FOLDER if output_dir is None else Path(output_dir)
+    out=output_dir/(label+'.json')
     assert not out.exists(), 'Use a fresh label; preserve previous trials'
     args=['docker','run','-d','--memory','3008m','--memory-swap','3008m','--cpus','1.7',
           '--read-only','--tmpfs','/tmp:rw,nosuid,size=512m','--cap-drop','ALL',
@@ -95,6 +97,8 @@ def trial(label,image,geometry, *, geometry_cases=None, facility_catalog=False):
                 assert catalog['body']['source']=='openstreetmap'
                 assert catalog['body']['attribution']==cases[0]['response']['attribution']
                 assert catalog['body']['license_url']==cases[0]['response']['license_url']
+                if expected_catalog is not None and catalog['body'] != expected_catalog:
+                    raise ValueError('candidate catalog response differs from validated artifact')
                 known={g['id'] for g in catalog['body']['groups']}
                 assert all(row[k] in known for row in cases for k in ('start_facility_id','end_facility_id') if row.get(k))
                 result['unknown_facility']=request(path(dict(cases[0],end_facility_id='unknown')))
@@ -112,7 +116,7 @@ def trial(label,image,geometry, *, geometry_cases=None, facility_catalog=False):
         result['passed']=False;result['error']=str(error);raise
     finally:
         log=subprocess.run(['docker','logs',cid],capture_output=True,text=True,encoding='utf8',check=True)
-        (FOLDER/(label+'.container.log')).write_text(log.stdout+log.stderr,encoding='utf8')
+        (output_dir/(label+'.container.log')).write_text(log.stdout+log.stderr,encoding='utf8')
         result['state']=json.loads(command('docker','inspect',cid))[0]['State']
         out.write_text(json.dumps(result,indent=2),encoding='utf8')
         command('docker','stop','-t','2',cid);command('docker','rm',cid)
