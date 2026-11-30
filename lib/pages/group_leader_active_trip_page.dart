@@ -20,7 +20,7 @@ import '../widgets/active_trip_navigation_view.dart';
 import '../widgets/app_navigation_bar.dart';
 import '../widgets/active_trip_realtime_actions.dart';
 import '../widgets/group_leader_route_replan_panel.dart';
-import '../widgets/trip_schedule_window_card.dart';
+import '../widgets/active_trip_schedule_section.dart';
 import 'group_detail_page.dart';
 import 'ride_stops_navigation.dart';
 
@@ -190,9 +190,10 @@ class _GroupLeaderActiveTripBodyState
           ),
         ],
       ),
-      onTapStops: () => openCurrentRideStops(
+      onTapStops: () => openNavigationRideStops(
         context: context,
         trip: trip,
+        resolvedEntry: uiState.resolvedEntry,
         currentStepId: ref.read(memberNavProgressProvider).currentStepId,
       ),
       beforeScheduleSections: [
@@ -222,33 +223,12 @@ class _GroupLeaderActiveTripBodyState
         ),
         const GroupLeaderRouteReplanContent(),
       ],
-      scheduleSection: TripScheduleWindowCard(
-        title: AppLocalizations.of(context).groupTodaySchedule,
-        resolvedEntry: uiState.resolvedEntry,
-        entries: uiState.windowEntries,
-        completedCount: uiState.completedCount,
-        activeLabel: uiState.activeLabel,
-        counterLabelBuilder: (completedCount, totalCount) =>
-            AppLocalizations.of(context).groupCompletedCount(completedCount),
-        appearance: TripScheduleWindowAppearance.boxedRows,
-        entryLabelBuilder: (entry) => localizedGroupScheduleEntryLabel(
-          locale,
-          trip: trip,
-          entry: entry,
-        ),
-        entryDescriptionBuilder: (entry) =>
-            localizedGroupScheduleEntryDescription(
-              locale,
-              trip: trip,
-              entry: entry,
-            ),
-        emptyLabel: AppLocalizations.of(context).groupScheduleAllCompleted,
-        onTapEntry: (entry) {
-          if (entry.itemKind != ScheduleEntryKind.ride) return;
-          openRideStops(context: context, trip: trip, entry: entry);
-        },
+      scheduleSection: ActiveTripScheduleSection(
+        trip: trip,
+        uiState: uiState,
       ),
       afterScheduleSections: [
+        ActiveTripFullRouteButton(trip: trip),
         OutlinedButton.icon(
           onPressed: widget.onOpenManagement,
           icon: const Icon(Icons.tune),

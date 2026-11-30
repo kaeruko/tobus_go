@@ -11,12 +11,17 @@ import '../widgets/app_navigation_bar.dart';
 import '../widgets/route_detail_widgets.dart';
 import '../widgets/route_map_preview.dart';
 
-/// Read-only route overview. Navigation progress/lifecycle remains owned by
-/// SoloTripView underneath this route; opening or closing it never starts a trip.
-class SoloTripRoutePage extends ConsumerWidget {
+/// Read-only overview for both solo and group navigation. It follows the
+/// selected trip and leg, and never changes progress or starts a trip.
+class TripRouteOverviewPage extends ConsumerWidget {
   final String tripId;
+  final int? groupLegIndex;
 
-  const SoloTripRoutePage({super.key, required this.tripId});
+  const TripRouteOverviewPage({
+    super.key,
+    required this.tripId,
+    this.groupLegIndex,
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -36,14 +41,18 @@ class SoloTripRoutePage extends ConsumerWidget {
       skipLoadingOnRefresh: false,
       skipLoadingOnReload: false,
       data: (trip) {
-        if (trip.id != tripId || !trip.isSolo || trip.legs.length != 1) {
+        final index = groupLegIndex;
+        if (trip.id != tripId ||
+            (index == null && (!trip.isSolo || trip.legs.length != 1)) ||
+            (index != null &&
+                (trip.isSolo || index < 0 || index >= trip.legs.length))) {
           throw StateError(
-            'Solo route overview requires the requested single-leg solo trip: '
+            'Route overview requires the requested trip and leg: '
             'requested=$tripId, actual=${trip.id}, '
-            'type=${trip.tripType}, legs=${trip.legs.length}',
+            'type=${trip.tripType}, legs=${trip.legs.length}, legIndex=$index',
           );
         }
-        final leg = trip.legs.single;
+        final leg = index == null ? trip.legs.single : trip.legs[index];
         final candidate = leg.candidate;
         return CupertinoPageScaffold(
           navigationBar: buildAppNavigationBar(
@@ -129,4 +138,9 @@ class SoloTripRoutePage extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// Preserve the existing solo entry point while sharing the implementation.
+class SoloTripRoutePage extends TripRouteOverviewPage {
+  const SoloTripRoutePage({super.key, required super.tripId});
 }

@@ -20,9 +20,8 @@ import '../widgets/active_trip_navigation_view.dart';
 import '../widgets/app_navigation_bar.dart';
 import '../widgets/active_trip_realtime_actions.dart';
 import '../widgets/route_replan_preview_button.dart';
-import '../widgets/trip_schedule_window_card.dart';
+import '../widgets/active_trip_schedule_section.dart';
 import 'ride_stops_navigation.dart';
-import 'solo_trip_route_page.dart';
 
 class _EndpointText {
   final String japanese;
@@ -270,53 +269,16 @@ class _SoloTripViewState extends ConsumerState<SoloTripView> {
         currentStepId: ref.read(memberNavProgressProvider).currentStepId,
       ),
       beforeScheduleSections: beforeScheduleSections,
-      scheduleSection: TripScheduleWindowCard(
-        title: l10n.currentRoute,
-        resolvedEntry: uiState.resolvedEntry,
-        entries: uiState.windowEntries,
-        completedCount: completed
-            ? trip.schedule.length
-            : uiState.completedCount,
-        totalCount: trip.schedule.length,
-        activeLabel: _localizedScheduleActiveLabel(
-          uiState.activeLabel,
-          l10n,
-        ),
-        counterLabelBuilder: (completedCount, totalCount) {
-          if (totalCount == null) {
-            throw StateError('Soloの予定ウィンドウにtotalCountがありません');
-          }
-          return l10n.stepCounter(completedCount, totalCount);
-        },
-        appearance: TripScheduleWindowAppearance.listTiles,
-        entryLabelBuilder: (entry) => localizedSoloScheduleEntryCompactLabel(
-          locale,
-          trip: trip,
-          entry: entry,
-        ),
-        entryTapEnabled: (entry) => canOpenScheduleEntryDetails(
-          trip: trip,
-          entry: entry,
-        ),
-        onTapEntry: (entry) => openScheduleEntryDetails(
-          context: context,
-          trip: trip,
-          entry: entry,
-        ),
+      scheduleSection: ActiveTripScheduleSection(
+        trip: trip,
+        uiState: uiState,
+        completed: completed,
       ),
       afterScheduleSections: [
         Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            OutlinedButton.icon(
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => SoloTripRoutePage(tripId: trip.id),
-                ),
-              ),
-              icon: const Icon(Icons.route),
-              label: Text(l10n.viewFullRoute),
-            ),
+            ActiveTripFullRouteButton(trip: trip),
             const SizedBox(height: 8),
             if (completed)
               FilledButton(
@@ -479,22 +441,6 @@ class _SoloTripViewState extends ConsumerState<SoloTripView> {
       return japanese;
     }
     return '$english ($japanese)';
-  }
-
-  String _localizedScheduleActiveLabel(
-    String label,
-    AppLocalizations l10n,
-  ) {
-    switch (label) {
-      case 'いま':
-        return l10n.scheduleNow;
-      case 'つぎ':
-        return l10n.scheduleNext;
-      case 'そのうち':
-        return l10n.scheduleLater;
-      default:
-        throw StateError('Unsupported solo schedule active label: $label');
-    }
   }
 
   void _logDiagnosticState({

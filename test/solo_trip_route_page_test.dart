@@ -11,6 +11,7 @@ import 'package:toeigo/providers/city_profile_provider.dart';
 import 'package:toeigo/l10n/app_localizations.dart';
 import 'package:toeigo/logic/solo_trip_factory.dart';
 import 'package:toeigo/models/leg_models.dart';
+import 'package:toeigo/models/trip_models.dart' show TripType, TravelPhase;
 import 'package:toeigo/models/route_models.dart';
 import 'package:toeigo/pages/solo_trip_route_page.dart';
 import 'package:toeigo/providers/trip_provider.dart';
@@ -30,6 +31,7 @@ class TestMaps extends maps.GoogleMapsFlutterPlatform {
 
 Candidate route({
   String id = 'original',
+  String stepPrefix = '',
   String arrival = '07:17',
   List<LatLng> points = const [
     LatLng(35.7, 139.8),
@@ -40,7 +42,7 @@ Candidate route({
   StepSeg step(String id, String kind, String from, String fromEn,
       String to, String toEn, String departure, String arrival, int minutes) {
     return StepSeg(
-      stepId: id,
+      stepId: '$stepPrefix$id',
       kind: kind,
       title: kind == 'bus' ? '上23 上野松坂屋前行' : kind == 'rail' ? '浅草線' : '',
       titleEn: kind == 'bus' ? 'Ueno-Matsuzakaya' : kind == 'rail' ? 'Asakusa Line' : '',
@@ -207,6 +209,58 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('group overview shows the selected return leg and follows replans', (tester) async {
+    tester.view.physicalSize = const Size(1000, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final controller = StreamController<Trip>();
+    addTearDown(controller.close);
+    final outbound = route(id: 'outbound', stepPrefix: 'out-');
+    Trip groupTrip(Candidate inbound) => Trip(
+      tripType: TripType.group,
+      id: 'group-trip',
+      joinCode: '123456',
+      leaderId: 'leader',
+      title: 'Group trip',
+      travelPhase: TravelPhase.active,
+      date: DateTime(2026, 9, 28),
+      plannedDepartureAt: DateTime(2026, 9, 28, 6),
+      actualDepartureAt: DateTime(2026, 9, 28, 6),
+      completedLegIndex: 0,
+      legs: [
+        Leg(direction: LegDirection.outbound, status: LegStatus.confirmed, candidate: outbound),
+        Leg(direction: LegDirection.inbound, status: LegStatus.confirmed, candidate: inbound),
+      ],
+      schedule: const [],
+      participants: const [],
+      memberIds: const [],
+    );
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        cityProfileProvider.overrideWithValue(tokyoCityProfile),
+        tripRouteProvider('group-trip').overrideWith((ref) => controller.stream),
+      ],
+      child: const CupertinoApp(
+        locale: Locale('ja'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: TripRouteOverviewPage(tripId: 'group-trip', groupLegIndex: 1),
+      ),
+    ));
+    final inbound = route(id: 'inbound', stepPrefix: 'in-');
+    controller.add(groupTrip(inbound));
+    await tester.pumpAndSettle();
+    expect(tester.widget<RouteEndpointSummary>(find.byType(RouteEndpointSummary)).candidate.id, 'inbound');
+    expect(tester.widgetList<RouteStepTile>(find.byType(RouteStepTile)).map((tile) => tile.segment.stepId),
+        ['in-wait', 'in-walk-in', 'in-bus', 'in-rail', 'in-walk-out']);
+
+    controller.add(groupTrip(route(id: 'replanned-inbound', stepPrefix: 'new-')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<RouteEndpointSummary>(find.byType(RouteEndpointSummary)).candidate.id, 'replanned-inbound');
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('legacy schematic geometry is explicitly labeled', (tester) async {
     final original = route();
