@@ -62,6 +62,8 @@ Invoke-RestMethod http://127.0.0.1:8001/warmup
 
 リポジトリ直下を作業ディレクトリにします。
 
+**経路検索の検証前に、エミュレーターのタイムゾーンが `Asia/Tokyo`（JST / UTC+9）であることを確認してください。** UTCのままだと端末の現地時刻を使う検索が日本の時刻表と9時間ずれるため、異常に長い待ち時間などを誤診することがあります。設定・確認は [Androidエミュレーターの時刻・タイムゾーン](#androidエミュレーターの時刻タイムゾーン) を参照してください。
+
 ```powershell
 cd C:\Users\mail\work\tobus_go
 
@@ -153,18 +155,27 @@ adb がPATHにない場合は Android SDK の platform-tools\adb.exe をフル�
 
 ### Androidエミュレーターの時刻・タイムゾーン
 
-日本の時刻で経路検索や運行状況をデバッグするとき：
+東京版の経路検索・運行状況を検証する前に必ず確認する。エミュレーターがUTCの場合、例えば端末の13:06は日本時間22:06に相当する。Flutterの経路検索リクエストは端末の現地時刻から `start_time` と `target_date_str` を作るため、UTCのまま日本の時刻表と比較しない。長い待ち時間を見つけても、まず入力時刻・日付・タイムゾーンを確認し、これだけで原因が確定したとは扱わない。
+
+PowerShell（起動中の `emulator-5554` を対象にする例。別の端末IDの場合は `adb devices` で確認し、明示的に置き換える）：
 
 ```powershell
-adb shell settings put global auto_time_zone 0
+adb devices
+if ($LASTEXITCODE -ne 0) { throw "adb devices failed" }
+adb -s emulator-5554 shell settings put global auto_time_zone 0
 if ($LASTEXITCODE -ne 0) { throw "disable automatic time zone failed" }
-adb shell cmd alarm set-timezone Asia/Tokyo
+adb -s emulator-5554 shell cmd alarm set-timezone Asia/Tokyo
 if ($LASTEXITCODE -ne 0) { throw "set time zone failed" }
-adb shell date
+$zone = adb -s emulator-5554 shell getprop persist.sys.timezone
+if ($LASTEXITCODE -ne 0) { throw "get time zone failed" }
+if (($zone | Out-String).Trim() -cne 'Asia/Tokyo') { throw "Unexpected device time zone: $zone" }
+adb -s emulator-5554 shell date
+if ($LASTEXITCODE -ne 0) { throw "device date failed" }
 ```
 
-端末のタイムゾーン変更であり、PCやAPIの時刻は変更しない。
-元の自動設定に戻す場合は adb shell settings put global auto_time_zone 1 を明示的に実行する。
+`date` の表示が日本時間（JSTまたは+0900）になったことを確認する。アプリで出発日時を現在の日本時間に設定し直して再検索する。設定画面から変更する場合は、エミュレーター内の Android Settings → System → Date & time で自動タイムゾーンをオフにして Tokyo (GMT+09:00) を選択する（表示名はAndroidの版により異なる）。
+
+端末のタイムゾーン変更であり、PCやAPIの時刻は変更しない。元の自動設定に戻す場合は `adb -s emulator-5554 shell settings put global auto_time_zone 1` を明示的に実行する。
 
 ### 本番APIを使ってFlutterをデバッグする
 
