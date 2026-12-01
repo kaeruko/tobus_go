@@ -585,7 +585,6 @@ class _RouteMapPreviewState extends State<RouteMapPreview> {
     AppLocalizations l10n,
     LatLng center,
     double zoom,
-    bool hasOsm,
   ) {
     final hasWalk = _routeGeometry?.any((s) => s.kind == 'walk') ?? false;
     final walkStatus = hasWalk ? _walkStatusText(l10n) : null;
@@ -617,29 +616,6 @@ class _RouteMapPreviewState extends State<RouteMapPreview> {
                     )
                   : const SizedBox(),
             ),
-            if (hasOsm) ...[
-              const SizedBox(height: 4),
-              Align(
-                alignment: Alignment.centerRight,
-                child: CupertinoButton(
-                  color: CupertinoColors.systemBackground.resolveFrom(context),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  onPressed: _openOsmAttribution,
-                  child: Text(
-                    '© OpenStreetMap contributors',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: CupertinoColors.activeBlue.resolveFrom(context),
-                    ),
-                  ),
-                ),
-              ),
-            ],
           ],
         ),
       ),
@@ -682,82 +658,105 @@ class _RouteMapPreviewState extends State<RouteMapPreview> {
     final center = _centerOf(cameraPoints);
     final zoom = _zoomFor(cameraPoints);
 
-    return Container(
-      height: widget.height,
-      margin: widget.margin,
-      decoration: decoration,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(12),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            GoogleMap(
-              gestureRecognizers: widget.interactive
-                  ? <Factory<OneSequenceGestureRecognizer>>{
-                      Factory<EagerGestureRecognizer>(
-                        EagerGestureRecognizer.new,
-                      ),
-                    }
-                  : const <Factory<OneSequenceGestureRecognizer>>{},
-              onCameraMove: widget.interactive
-                  ? (position) => _cameraPosition = position
-                  : null,
-              onTap: widget.interactive && widget.openExternalOnTap
-                  ? _openGoogleMapsCoordinate
-                  : null,
-              mapToolbarEnabled: false,
-              myLocationEnabled: widget.showUserLocation,
-              myLocationButtonEnabled: widget.showUserLocation,
-              scrollGesturesEnabled: widget.interactive,
-              zoomGesturesEnabled: widget.interactive,
-              rotateGesturesEnabled:
-                  widget.interactive && widget.rotateGesturesEnabled,
-              tiltGesturesEnabled:
-                  widget.interactive && widget.tiltGesturesEnabled,
-              initialCameraPosition: CameraPosition(target: center, zoom: zoom),
-              polylines: _routePolylines(points),
-              markers: {
-                ..._stationEntranceMarkers(l10n),
+    final map = ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          GoogleMap(
+            gestureRecognizers: widget.interactive
+                ? <Factory<OneSequenceGestureRecognizer>>{
+                    Factory<EagerGestureRecognizer>(
+                      EagerGestureRecognizer.new,
+                    ),
+                  }
+                : const <Factory<OneSequenceGestureRecognizer>>{},
+            onCameraMove: widget.interactive
+                ? (position) => _cameraPosition = position
+                : null,
+            onTap: widget.interactive && widget.openExternalOnTap
+                ? _openGoogleMapsCoordinate
+                : null,
+            mapToolbarEnabled: false,
+            myLocationEnabled: widget.showUserLocation,
+            myLocationButtonEnabled: widget.showUserLocation,
+            scrollGesturesEnabled: widget.interactive,
+            zoomGesturesEnabled: widget.interactive,
+            rotateGesturesEnabled:
+                widget.interactive && widget.rotateGesturesEnabled,
+            tiltGesturesEnabled:
+                widget.interactive && widget.tiltGesturesEnabled,
+            initialCameraPosition: CameraPosition(target: center, zoom: zoom),
+            polylines: _routePolylines(points),
+            markers: {
+              ..._stationEntranceMarkers(l10n),
+              Marker(
+                markerId: const MarkerId('start'),
+                position: points.first,
+                onTap: widget.interactive && widget.openExternalOnTap
+                    ? () => _openGoogleMapsCoordinate(points.first)
+                    : null,
+                consumeTapEvents:
+                    widget.interactive && widget.openExternalOnTap,
+                infoWindow: InfoWindow(title: l10n.routeMapStart),
+              ),
+              if (points.length >= 2)
                 Marker(
-                  markerId: const MarkerId('start'),
-                  position: points.first,
+                  markerId: const MarkerId('end'),
+                  position: points.last,
                   onTap: widget.interactive && widget.openExternalOnTap
-                      ? () => _openGoogleMapsCoordinate(points.first)
+                      ? () => _openGoogleMapsCoordinate(points.last)
                       : null,
                   consumeTapEvents:
                       widget.interactive && widget.openExternalOnTap,
-                  infoWindow: InfoWindow(title: l10n.routeMapStart),
+                  infoWindow: InfoWindow(title: l10n.routeMapEnd),
                 ),
-                if (points.length >= 2)
-                  Marker(
-                    markerId: const MarkerId('end'),
-                    position: points.last,
-                    onTap: widget.interactive && widget.openExternalOnTap
-                        ? () => _openGoogleMapsCoordinate(points.last)
-                        : null,
-                    consumeTapEvents:
-                        widget.interactive && widget.openExternalOnTap,
-                    infoWindow: InfoWindow(title: l10n.routeMapEnd),
+              if (vehiclePosition != null)
+                Marker(
+                  markerId: const MarkerId('realtime_vehicle'),
+                  position: vehiclePosition,
+                  onTap: widget.interactive && widget.openExternalOnTap
+                      ? () => _openGoogleMapsCoordinate(vehiclePosition)
+                      : null,
+                  consumeTapEvents:
+                      widget.interactive && widget.openExternalOnTap,
+                  infoWindow: InfoWindow(title: l10n.busCurrentPosition),
+                  icon: BitmapDescriptor.defaultMarkerWithHue(
+                    BitmapDescriptor.hueAzure,
                   ),
-                if (vehiclePosition != null)
-                  Marker(
-                    markerId: const MarkerId('realtime_vehicle'),
-                    position: vehiclePosition,
-                    onTap: widget.interactive && widget.openExternalOnTap
-                        ? () => _openGoogleMapsCoordinate(vehiclePosition)
-                        : null,
-                    consumeTapEvents:
-                        widget.interactive && widget.openExternalOnTap,
-                    infoWindow: InfoWindow(title: l10n.busCurrentPosition),
-                    icon: BitmapDescriptor.defaultMarkerWithHue(
-                      BitmapDescriptor.hueAzure,
-                    ),
+                ),
+            },
+          ),
+          _overlay(l10n, center, zoom),
+        ],
+      ),
+    );
+
+    return Container(
+      height: widget.height,
+      margin: widget.margin,
+      child: Column(
+        children: [
+          Expanded(child: DecoratedBox(decoration: decoration, child: map)),
+          if (osmWalks.isNotEmpty)
+            Align(
+              alignment: Alignment.centerRight,
+              child: CupertinoButton(
+                key: const ValueKey('osm-attribution-footer'),
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                minimumSize: const Size(0, 32),
+                onPressed: _openOsmAttribution,
+                child: Text(
+                  '© OpenStreetMap contributors',
+                  textAlign: TextAlign.right,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: CupertinoColors.activeBlue.resolveFrom(context),
                   ),
-              },
+                ),
+              ),
             ),
-            _overlay(l10n, center, zoom, osmWalks.isNotEmpty),
-          ],
-        ),
+        ],
       ),
     );
   }

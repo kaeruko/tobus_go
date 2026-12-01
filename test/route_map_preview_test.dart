@@ -755,6 +755,12 @@ void main() {
 
     final map = tester.widget<GoogleMap>(find.byType(GoogleMap));
     expect(map.initialCameraPosition.target.longitude, closeTo(139.015, 1e-8));
+    final attribution = find.byKey(const ValueKey('osm-attribution-footer'));
+    expect(attribution, findsOneWidget);
+    expect(
+      tester.getRect(attribution).top,
+      greaterThanOrEqualTo(tester.getRect(find.byType(GoogleMap)).bottom),
+    );
     await tester.tap(find.text('© OpenStreetMap contributors'));
     await tester.pumpAndSettle();
     expect(
