@@ -21,7 +21,7 @@ ENTRANCES = {SHIN: {2389061781: "6", 6307906006: "7"},
                     7600507531: "B2", 7600507532: "B1"}}
 
 
-def main():
+def build_trial():
     inventory = load("osm-facility-ground-review-2026-11-30/inventory-with-areas/inventory.json",
                      "e66ce562b3a10f8de93a1d3781530c201fa77790a4caa68dbe4ddeb1e5ae254e")
     plan = load("station-release-plan-2026-11-30.json",
@@ -73,6 +73,11 @@ def main():
             "existing group changed")
     mapping = dict(old, **ADDED)
     require(len(mapping) == 245 and all(mapping[k] == v for k, v in old.items()), "mapping changed")
+    return network, service, old, mapping
+
+
+def main():
+    network, service, old, mapping = build_trial()
     report = FOLDER / "few-transfers-arrival-comparison-2026-12-01.jsonl"
     records = [json.loads(line) for line in report.read_text(encoding="utf-8").splitlines()]
     require(records[0]["mapping_sha256"] ==
