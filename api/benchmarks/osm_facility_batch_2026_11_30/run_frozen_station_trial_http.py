@@ -3,6 +3,7 @@
 No build, pull, cloud calls, stop/remove of existing containers, or data writes
 outside a new exclusive local evidence report. On failure retain diagnostics.
 """
+import argparse
 import copy
 import hashlib
 import json
@@ -30,6 +31,7 @@ NAME = "toeigo-osm-ui-test-245"
 PORT = 18082
 BASE = f"http://127.0.0.1:{PORT}"
 REPORT = OUTPUT / "http-integration.jsonl"
+RESUME_REPORT = OUTPUT / "http-integration-resume.jsonl"
 OLD = "toeigo-osm-ui-test-arrival"
 INHERITED_ENV = ("GOOGLE_MAPS_API_KEY", "ODPT_API_TOKEN")
 TRAFFIC_SHA = {
@@ -55,7 +57,21 @@ def state(name):
 
 
 def main():
-    require(not REPORT.exists(), f"report already exists: {REPORT}")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--resume", action="store_true",
+                        help="verify the exact already-created container after startup interruption")
+    args = parser.parse_args()
+    output_report = RESUME_REPORT if args.resume else REPORT
+    require(not output_report.exists(), f"report already exists: {output_report}")
+    prior_id = None
+    if args.resume:
+        prior = [json.loads(line) for line in REPORT.read_text(encoding="utf-8").splitlines()]
+        require([r["kind"] for r in prior] == ["manifest", "container", "environment_verified"],
+                "previous report is not the expected startup-only interruption")
+        require(prior[0]["image"] == IMAGE and prior[0]["network_sha256"] == NETWORK_SHA
+                and prior[0]["mapping_sha256"] == MAPPING_SHA and prior[0]["port"] == PORT
+                and prior[1]["name"] == NAME, "previous report identity mismatch")
+        prior_id = prior[1]["id"]
     require(cmd("git", "branch", "--show-current") == "main", "main required")
     subprocess.run(["git", "diff", "--exit-code", "HEAD", "--", *CODE], cwd=ROOT, check=True)
     subprocess.run(["git", "diff", "--exit-code", "35a6104a521087bc3b9ad74227303e9ecfeb1e01",
@@ -97,18 +113,19 @@ def main():
     child_env = os.environ.copy()
     for key in INHERITED_ENV:
         child_env[key] = oldenv[key]
-    require(NAME not in cmd("docker", "ps", "-a", "--format", "{{.Names}}").splitlines(),
-            f"container already exists: {NAME}")
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", PORT))
-    running = cmd("docker", "ps", "--format", "{{.Names}}").splitlines()
-    required_memory = 3008 * 1024**2
-    for name in running:
-        limit = state(name)["HostConfig"]["Memory"]
-        require(limit > 0, f"running container has no memory limit: {name}")
-        required_memory += limit
-    total_memory = int(cmd("docker", "info", "--format", "{{.MemTotal}}"))
-    require(total_memory >= required_memory, f"Docker memory limit too small for simultaneous trials: {total_memory} < {required_memory}")
+    if not args.resume:
+        require(NAME not in cmd("docker", "ps", "-a", "--format", "{{.Names}}").splitlines(),
+                f"container already exists: {NAME}")
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", PORT))
+        running = cmd("docker", "ps", "--format", "{{.Names}}").splitlines()
+        required_memory = 3008 * 1024**2
+        for name in running:
+            limit = state(name)["HostConfig"]["Memory"]
+            require(limit > 0, f"running container has no memory limit: {name}")
+            required_memory += limit
+        total_memory = int(cmd("docker", "info", "--format", "{{.MemTotal}}"))
+        require(total_memory >= required_memory, f"Docker memory limit too small for simultaneous trials: {total_memory} < {required_memory}")
     mounts = [(inputs, "/inputs"), (ROOT / CODE[3], "/benchmark.py"),
               (MAPPING, "/station-identity.json"), (NETWORK, "/trial-network.json.gz")]
     mounts += [(ROOT / p, "/var/task/" + p.rsplit("/", 1)[1]) for p in CODE[:3]]
@@ -137,11 +154,43 @@ def main():
     saved = json.loads((FOLDER / "osm-facility-batch-2026-11-30/docker-validation-1/http-expectations.json").read_text(encoding="utf-8"))
     require(len(saved["cases"]) == 66, "unexpected geometry corpus")
     # No automatic stop, removal, rebuild or alternative server on failure.
-    with REPORT.open("x", encoding="utf-8") as report:
+    with output_report.open("x", encoding="utf-8") as report:
         record(report, kind="manifest", git_head=cmd("git", "rev-parse", "HEAD"),
-               image=IMAGE, network_sha256=NETWORK_SHA, mapping_sha256=MAPPING_SHA, port=PORT)
-        cid = subprocess.check_output(command, cwd=ROOT, env=child_env,
-                                      text=True, encoding="utf-8").strip()
+               image=IMAGE, network_sha256=NETWORK_SHA, mapping_sha256=MAPPING_SHA, port=PORT,
+               resumed=args.resume)
+        if args.resume:
+            row = state(NAME)
+            require(row["Id"] == prior_id and row["Image"] == IMAGE and row["State"]["Running"],
+                    "existing container identity mismatch")
+            require(row["RestartCount"] == 0, "container restarted since initial creation")
+            require(row["Config"]["Entrypoint"] == ["/var/lang/bin/python"]
+                    and row["Config"]["Cmd"] == ["/benchmark.py"], "container command mismatch")
+            host = row["HostConfig"]
+            require(host["Memory"] == 3008 * 1024**2 and host["MemorySwap"] == 3008 * 1024**2
+                    and host["NanoCpus"] == 1700000000 and host["ReadonlyRootfs"],
+                    "container resource mismatch")
+            require(row["NetworkSettings"]["Ports"]["8080/tcp"] ==
+                    [{"HostIp": "127.0.0.1", "HostPort": str(PORT)}], "container port mismatch")
+            actual_mounts = {m["Destination"]: m for m in row["Mounts"]}
+            require(set(actual_mounts) == {target for _, target in mounts},
+                    "container bind mount set mismatch")
+            require(all(m["Type"] == "bind" and not m["RW"] for m in actual_mounts.values()),
+                    "container bind mounts not read-only")
+            # Check exact bytes inside the existing container, avoiding host vs
+            # Docker Desktop path-format differences. No secret values read.
+            expected_files = {target: sha(source) for source, target in mounts if source.is_file()}
+            expected_files.update({"/inputs/" + name: digest for name, digest in TRAFFIC_SHA.items()})
+            expected_files["/inputs/verification.json"] = sha(inputs / "verification.json")
+            probe = ("import hashlib,json,sys; "
+                     "print(json.dumps({p:hashlib.file_digest(open(p,'rb'),'sha256').hexdigest() "
+                     "for p in sys.argv[1:]}))")
+            actual_files = json.loads(cmd("docker", "exec", NAME, "/var/lang/bin/python",
+                                          "-c", probe, *expected_files))
+            require(actual_files == expected_files, "existing container mounted file SHA mismatch")
+            cid = prior_id
+        else:
+            cid = subprocess.check_output(command, cwd=ROOT, env=child_env,
+                                          text=True, encoding="utf-8").strip()
         record(report, kind="container", id=cid, name=NAME)
         actual_env = dict(x.split("=", 1) for x in state(NAME)["Config"]["Env"])
         expected_env = dict(defaults, **explicit)
@@ -149,21 +198,26 @@ def main():
             expected_env[key] = oldenv[key]
         require(actual_env == expected_env, "new trial environment mismatch")
         record(report, kind="environment_verified", inherited_names=list(INHERITED_ENV))
-        print(f"Started {NAME} on {BASE}", flush=True)
-        deadline = time.monotonic() + 120
-        while True:
-            current = state(NAME)["State"]
-            require(current["Running"], f"container exited: {current}")
-            require(time.monotonic() < deadline, "container readiness deadline exceeded")
-            try:
-                health, _ = get_json(BASE, "/profile/health")
-            except URLError as error:
-                if not isinstance(error.reason, ConnectionRefusedError):
-                    raise
-            else:
-                if health["ready"] == "ready":
-                    break
-            time.sleep(0.5)
+        if args.resume:
+            health, _ = get_json(BASE, "/profile/health")
+            require(health["ready"] == "ready", "existing container is not ready")
+            print(f"Resumed verified {NAME} on {BASE}", flush=True)
+        else:
+            print(f"Started {NAME} on {BASE}", flush=True)
+            deadline = time.monotonic() + 120
+            while True:
+                current = state(NAME)["State"]
+                require(current["Running"], f"container exited: {current}")
+                require(time.monotonic() < deadline, "container readiness deadline exceeded")
+                try:
+                    health, _ = get_json(BASE, "/profile/health")
+                except URLError as error:
+                    if not isinstance(error.reason, ConnectionRefusedError):
+                        raise
+                else:
+                    if health["ready"] == "ready":
+                        break
+                time.sleep(0.5)
         record(report, kind="health_before", payload=health)
         catalog, ms = get_json(BASE, "/display/walk-facilities")
         record(report, kind="catalog", elapsed_ms=ms, payload=catalog)
