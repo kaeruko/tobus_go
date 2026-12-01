@@ -156,6 +156,76 @@ def _payload(mode="fewTransfers"):
             "target_date_str": "2026-10-04", "limit": 5}
 
 
+class TokyoFewTransfersArrivalTrialTest(unittest.TestCase):
+    def test_trial_horizon_and_no_implicit_fallback(self):
+        graph, manager, rows = _fixture()
+        choices = SimpleNamespace(manager=manager, use_realtime=False)
+        def selected(row, arrival):
+            path = labels.SelectedPath(row["path"], [600, arrival, arrival], {},
+                                       choices, 600)
+            return dict(row, path=path)
+        early = selected(rows[0], 615)
+        stream = _RawStream([early])
+        with patch.dict("os.environ", {"TOKYO_FEW_TRANSFERS_ARRIVAL_SLACK_MIN": "30"}), \
+                patch.object(engine, "find_fastest_path", return_value=(615, early["path"])) as fastest, \
+                _mock_search(stream, arrival=615) as few:
+            result = _collect(graph, manager, limit=1)
+        self.assertEqual(len(result), 1)
+        fastest.assert_called_once()
+        self.assertEqual(few.call_args.kwargs["max_travel_min"], 45)
+        self.assertEqual(fastest.call_args.kwargs["delays_snapshot"],
+                         few.call_args.kwargs["delays_snapshot"])
+        self.assertEqual(stream.close_calls, 1)
+
+        error = _error()
+        stream = _RawStream([early], error)
+        with patch.dict("os.environ", {"TOKYO_FEW_TRANSFERS_ARRIVAL_SLACK_MIN": "30"}), \
+                patch.object(engine, "find_fastest_path", return_value=(615, early["path"])), \
+                _mock_search(stream, arrival=615), self.assertRaises(RouteSearchLimitError) as raised:
+            _collect(graph, manager, limit=2)
+        self.assertIs(raised.exception, error)
+        self.assertEqual(stream.close_calls, 1)
+
+    def test_trial_rejects_out_of_deadline_candidate(self):
+        graph, manager, rows = _fixture()
+        choices = SimpleNamespace(manager=manager, use_realtime=False)
+        early = labels.SelectedPath(rows[0]["path"], [600, 615, 615], {}, choices, 600)
+        late = labels.SelectedPath(rows[1]["path"], [600, 646, 646], {}, choices, 600)
+        stream = _RawStream([dict(rows[1], path=late)])
+        with patch.dict("os.environ", {"TOKYO_FEW_TRANSFERS_ARRIVAL_SLACK_MIN": "30"}), \
+                patch.object(engine, "find_fastest_path", return_value=(615, early)), \
+                _mock_search(stream, arrival=615), self.assertRaisesRegex(
+                    RouteContractError, "past its deadline"):
+            _collect(graph, manager)
+        self.assertEqual(stream.close_calls, 1)
+
+    def test_reboarding_same_bus_occurrence_only(self):
+        graph = nx.DiGraph()
+        a, b, c = ("line", "a", "bus"), ("line", "b", "bus"), ("phys", "b")
+        d, end = ("line", "c", "bus"), ("phys", "c")
+        for u, v, etype in ((a, b, "ride"), (b, c, "alight"),
+                             (c, b, "board"), (b, d, "ride"), (d, end, "alight")):
+            graph.add_edge(u, v, etype=etype)
+        state = RideState("bus", "day", "run", "bus", 5, 4, 600, trip_id="trip")
+        new = replace(state, board_sequence=5)
+        choices = SimpleNamespace(manager=None, use_realtime=False)
+        def path(ride):
+            return labels.SelectedPath([a, b, c, b, d, end],
+                [605, 605, 605, 610, 610], {0: state, 2: ride}, choices, 600)
+        self.assertTrue(engine._has_redundant_bus_reboarding(graph, path(new)))
+        self.assertFalse(engine._has_redundant_bus_reboarding(
+            graph, path(replace(new, run_id="other-run", trip_id="other-trip"))))
+        self.assertFalse(engine._has_redundant_bus_reboarding(
+            graph, path(replace(new, sequence=6))))
+
+    def test_invalid_trial_parameter_fails(self):
+        for raw in ("", "-1", "30.0", "241"):
+            with self.subTest(raw=raw), patch.dict(
+                    "os.environ", {"TOKYO_FEW_TRANSFERS_ARRIVAL_SLACK_MIN": raw}):
+                with self.assertRaises(RouteContractError):
+                    engine._few_transfers_trial_slack()
+
+
 class TokyoPartialCollectorTest(unittest.TestCase):
     def test_recognized_limits_keep_three_valid_candidates_for_both_objectives(self):
         for mode in ("fewTransfers", "cost"):

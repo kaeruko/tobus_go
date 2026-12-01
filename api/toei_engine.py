@@ -1710,6 +1710,41 @@ def search_best_routes_once(G, tm, a_phys, mode="cost", start_time="10:00", limi
     # 候補が見つからなかった場合は空リストを返す
     return []
 
+def _few_transfers_trial_slack():
+    """Explicit local trial parameter; absent means unchanged production mode."""
+    raw = os.environ.get("TOKYO_FEW_TRANSFERS_ARRIVAL_SLACK_MIN")
+    if raw is None:
+        return None
+    if re.fullmatch(r"[0-9]+", raw) is None or int(raw) > MAX_TRAVEL_MIN:
+        raise RouteContractError(
+            f"Invalid TOKYO_FEW_TRANSFERS_ARRIVAL_SLACK_MIN: {raw!r}"
+        )
+    return int(raw)
+
+
+def _has_redundant_bus_reboarding(graph, path):
+    """Reject immediate alight/reboard of the exact same bus occurrence.
+
+    Compare selected run identity and stop sequence, not route names.
+    Legitimate transfers to another run or after an intervening walk are
+    outside this narrow rule. Never infer identity from a plain node list.
+    """
+    rides = path.edge_rides
+    for i in range(1, len(path) - 1):
+        before = graph.get_edge_data(path[i - 1], path[i]) or {}
+        after = graph.get_edge_data(path[i], path[i + 1]) or {}
+        if before.get("etype") != "alight" or after.get("etype") != "board":
+            continue
+        old, new = rides.get(i - 2), rides.get(i)
+        if old is None or new is None or old.provider != "bus" or new.provider != "bus":
+            continue
+        if (old.service_key, old.run_id, old.trip_id, old.sequence) == (
+                new.service_key, new.run_id, new.trip_id, new.sequence
+        ) and old.trip_id:
+            return True
+    return False
+
+
 def search_best_routes(G, tm, a_phys, mode="cost", start_time="10:00", limit=5, target_date=None, target_node=None, day_type=None, virtual_dest_connections=None, target_coords=None, use_realtime=True, bus_only=False, initial_nodes=None):
     """
     指定された出発地(a_phys)から目的地(b_phys)までの経路を探索し、候補リストを返す関数。
@@ -1845,20 +1880,61 @@ def search_best_routes(G, tm, a_phys, mode="cost", start_time="10:00", limit=5, 
     else:
         # コスト/楽さ優先モード (Comfort Path)
         # A*探索などで複数の経路候補をジェネレータとして取得
+        trial_slack = _few_transfers_trial_slack() if mode == "fewTransfers" else None
+        trial_deadline = None
+        travel_limit = MAX_TRAVEL_MIN
+        if trial_slack is not None:
+            # Planned first phase, NOT a fallback: same graph, scope, departure,
+            # timetable and frozen delay snapshot as the bounded second phase.
+            fastest_arrival, fastest_path = find_fastest_path(
+                G, tm, a_phys, target_node, start_time, day_type=day_type,
+                delays_snapshot=delays_snapshot,
+                virtual_dest_connections=virtual_dest_connections,
+                target_coords=target_coords, use_realtime=use_realtime,
+                bus_only=bus_only, initial_nodes=initial_nodes,
+            )
+            if fastest_path is None and fastest_arrival is None:
+                return []
+            validated = calculate_real_arrival_time(
+                G, tm, fastest_path, start_time, day_type=day_type,
+                delays_snapshot=delays_snapshot,
+                virtual_dest_connections=virtual_dest_connections,
+                use_realtime=use_realtime,
+            )
+            if (fastest_path is None or validated is None
+                    or not math.isfinite(validated) or validated != fastest_arrival):
+                raise RouteContractError("Few-transfers trial fastest reference invalid")
+            start_minute = time_str_to_min(start_time)
+            if not start_minute <= validated <= start_minute + MAX_TRAVEL_MIN:
+                raise RouteContractError("Few-transfers trial fastest reference outside horizon")
+            # Use the same ceil-to-minute arrival contract as the HTTP response.
+            travel_limit = min(MAX_TRAVEL_MIN, math.ceil(validated) + trial_slack - start_minute)
+            trial_deadline = start_minute + travel_limit
+            print(
+                f"[ROUTE_DEBUG] fewTransfers arrival trial: fastest={validated} "
+                f"slack={trial_slack} deadline={trial_deadline}", flush=True,
+            )
         if mode == "fewTransfers":
-            path_gen = find_few_transfers_paths_generator(G, tm, a_phys, target_node, start_time, day_type=day_type, max_search=30000, max_visited=100000, max_travel_min=MAX_TRAVEL_MIN, delays_snapshot=delays_snapshot, virtual_dest_connections=virtual_dest_connections, target_coords=target_coords, use_realtime=use_realtime, bus_only=bus_only, initial_nodes=initial_nodes)
+            path_gen = find_few_transfers_paths_generator(G, tm, a_phys, target_node, start_time, day_type=day_type, max_search=30000, max_visited=100000, max_travel_min=travel_limit, delays_snapshot=delays_snapshot, virtual_dest_connections=virtual_dest_connections, target_coords=target_coords, use_realtime=use_realtime, bus_only=bus_only, initial_nodes=initial_nodes)
         else:
             path_gen = find_paths_generator(G, tm, a_phys, target_node, start_time, day_type=day_type, max_search=30000, max_visited=100000, max_travel_min=MAX_TRAVEL_MIN, delays_snapshot=delays_snapshot, virtual_dest_connections=virtual_dest_connections, target_coords=target_coords, use_realtime=use_realtime, bus_only=bus_only, initial_nodes=initial_nodes)
         # Examine only the same raw candidate budget requested by the caller.
         # Do not search farther merely to replace duplicate walk detours.
         raw_candidates = []
+        redundant_reboardings = 0
         try:
             for cand in path_gen:
+                if trial_slack is not None:
+                    if cand["path"].arrival_minute > trial_deadline:
+                        raise RouteContractError("Few-transfers trial yielded a path past its deadline")
+                    if _has_redundant_bus_reboarding(G, cand["path"]):
+                        redundant_reboardings += 1
+                        continue
                 raw_candidates.append(cand)
                 if len(raw_candidates) >= limit:
                     break
         except RouteSearchLimitError as error:
-            if not raw_candidates or error.reason not in _TOKYO_PARTIAL_SEARCH_REASONS:
+            if trial_slack is not None or not raw_candidates or error.reason not in _TOKYO_PARTIAL_SEARCH_REASONS:
                 raise
             # A limit is recoverable only if the existing validation below
             # leaves a usable candidate. Do not catch contract/data failures.
@@ -1871,6 +1947,13 @@ def search_best_routes(G, tm, a_phys, mode="cost", start_time="10:00", limit=5, 
             close = getattr(path_gen, "close", None)
             if close is not None:
                 close()
+
+        if trial_slack is not None:
+            print(
+                f"[ROUTE_DEBUG] fewTransfers arrival trial: "
+                f"redundant_bus_reboardings={redundant_reboardings} "
+                f"raw={len(raw_candidates)}", flush=True,
+            )
 
         # Keep the existing itinerary dedupe (including later departures).
         # Additionally merge different first boarding poles when both paths
@@ -1949,12 +2032,17 @@ def search_best_routes(G, tm, a_phys, mode="cost", start_time="10:00", limit=5, 
                 path = cand["path"]
                 # Try the preferred feasible representative of this itinerary.
                 real_arr = calculate_real_arrival_time(G, tm, path, start_time, day_type=day_type, delays_snapshot=delays_snapshot, virtual_dest_connections=virtual_dest_connections, use_realtime=use_realtime)
+                if trial_slack is not None and (real_arr is None
+                        or not math.isfinite(real_arr) or real_arr > trial_deadline):
+                    raise RouteContractError("Few-transfers trial candidate arrival invalid")
                 if real_arr is None:
                     continue
 
                 # 詳細情報の構築
                 segs = segments_detailed(G, path, tm, start_time, day_type=day_type, delays_snapshot=delays_snapshot, virtual_dest_connections=virtual_dest_connections, use_realtime=use_realtime)
                 if not segs:
+                    if trial_slack is not None:
+                        raise RouteContractError("Few-transfers trial candidate details missing")
                     continue
 
                 lines = list(dict.fromkeys([
@@ -2012,6 +2100,10 @@ def search_best_routes(G, tm, a_phys, mode="cost", start_time="10:00", limit=5, 
                     f"{signature!r}",
                     flush=True,
                 )
+        if trial_slack is not None and not candidates:
+            raise RouteContractError(
+                "Few-transfers trial found no valid candidate within the fastest-reference deadline"
+            )
     if search_limit_error is not None:
         if not candidates:
             raise search_limit_error
