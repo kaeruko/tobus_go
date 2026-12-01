@@ -39,7 +39,16 @@ def main():
     installed = cmd("docker", "run", "--rm", "--pull=never", "--network=none",
                     "--entrypoint", "/var/lang/bin/python", BASE, "-c",
                     "import hashlib; from pathlib import Path; print(hashlib.sha256(Path('/var/task/app/route_endpoint.py').read_bytes()).hexdigest())")
-    require(installed == hashlib.sha256(source).hexdigest(), "production endpoint source mismatch")
+    # The exact running image was audited after the initial SHA mismatch:
+    # all 193 lines use CRLF, whereas the Git blob uses LF. Pin the actual
+    # image bytes and independently verify their exact CRLF representation.
+    expected_installed = "f03a765082d35aa608dac5b7bd90942a79303a10c5d402ec45ded1ff7fedb3c7"
+    require(source.count(b"\n") == 193 and b"\r" not in source,
+            "unexpected Git baseline newline format")
+    require(hashlib.sha256(source.replace(b"\n", b"\r\n")).hexdigest() == expected_installed,
+            "Git baseline does not reproduce the audited production bytes")
+    require(installed == expected_installed,
+            f"production endpoint SHA mismatch: {installed}, expected {expected_installed}")
     OUT.mkdir(exist_ok=False)
     context = OUT / "context"
     context.mkdir()
