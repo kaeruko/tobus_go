@@ -18,6 +18,11 @@ _IDENTITY_CANDIDATES = {
     "45daab9e8f77bed7e2ba1731dc47a00a003b98a146a387b4e9c1397882e17d14": 206,
     "be37026a56e4c187c437e54b20b8b5b52451f9646e3f301758f0699d76853752": 241,
     "571b3328ae070d9ef927cea3a7eb74368da7e09922b90ef75b507729420d3fe5": 242,
+    "917bf3d93c453f1d5d7c5ae072ffb1dc801c91628c13c658c3bd1dcb4c67c384": 245,
+}
+_IDENTITY_TRIAL_NETWORKS = {
+    "917bf3d93c453f1d5d7c5ae072ffb1dc801c91628c13c658c3bd1dcb4c67c384":
+        "8cdeb7c65e88879b5e635167b67d710f94b2438fc5b7df199227d65f37dbea99",
 }
 
 
@@ -31,6 +36,12 @@ def _load_station_identity_candidate(path):
             or candidate["production_mapping_approved"] is not False
             or len(candidate["mapping"]) != _IDENTITY_CANDIDATES[digest]):
         raise ValueError("Invalid local station identity candidate")
+    required_network = _IDENTITY_TRIAL_NETWORKS.get(digest)
+    if required_network is not None:
+        if (candidate["trial_network_sha256"] != required_network
+                or os.environ.get("OSM_DISPLAY_NETWORK_SHA256") != required_network
+                or not os.environ.get("OSM_DISPLAY_NETWORK_PATH")):
+            raise ValueError("Local station identity candidate/network configuration mismatch")
     mapping = candidate["mapping"]
     expected = {r["station_id"] for r in candidate["rows"]
                 if r["status"] == "candidate_unique"}
