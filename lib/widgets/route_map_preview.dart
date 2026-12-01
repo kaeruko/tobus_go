@@ -449,7 +449,7 @@ class _RouteMapPreviewState extends State<RouteMapPreview> {
     };
   }
 
-  String _walkStatusText(AppLocalizations l10n) {
+  String? _walkStatusText(AppLocalizations l10n) {
     final geometry = _routeGeometry;
     if (geometry == null) return l10n.walkGeometrySchematic;
     final pending = geometry.asMap().entries.where(
@@ -459,12 +459,10 @@ class _RouteMapPreviewState extends State<RouteMapPreview> {
       return l10n.walkGeometryLoading;
     }
     if (pending.any((e) => _walkLines[e.key]?.resolved != true)) {
-      return _walkLines.values.any((line) => line.resolved) ||
-              geometry.any(
-                (s) => s.kind == 'walk' && s.source == 'openstreetmap',
-              )
-          ? l10n.partialWalkGeometry
-          : l10n.walkGeometryUnavailable;
+      // Temporary presentation-only mitigation: an unavailable walking line
+      // must not cover the map. Keep the original unavailable state and omit
+      // unverified geometry; do not substitute a straight line.
+      return null;
     }
     return l10n.walkGeometryReference;
   }
@@ -590,6 +588,7 @@ class _RouteMapPreviewState extends State<RouteMapPreview> {
     bool hasOsm,
   ) {
     final hasWalk = _routeGeometry?.any((s) => s.kind == 'walk') ?? false;
+    final walkStatus = hasWalk ? _walkStatusText(l10n) : null;
     return Positioned.fill(
       child: Padding(
         padding: const EdgeInsets.all(8),
@@ -598,7 +597,7 @@ class _RouteMapPreviewState extends State<RouteMapPreview> {
             _toolbar(l10n, center, zoom),
             const SizedBox(height: 4),
             Expanded(
-              child: hasWalk
+              child: walkStatus != null
                   ? Align(
                       alignment: Alignment.bottomCenter,
                       child: SingleChildScrollView(
@@ -610,7 +609,7 @@ class _RouteMapPreviewState extends State<RouteMapPreview> {
                           ),
                           padding: const EdgeInsets.all(6),
                           child: Text(
-                            _walkStatusText(l10n),
+                            walkStatus,
                             style: const TextStyle(fontSize: 12),
                           ),
                         ),

@@ -277,7 +277,7 @@ void main() {
   });
 
   testWidgets(
-    'partial walking availability describes only the retrieved sections',
+    'partial walking availability keeps retrieved lines without an error overlay',
     (tester) async {
       final previous = ApiClient.httpClient;
       addTearDown(() {
@@ -325,7 +325,8 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('一部の徒歩経路を取得できません。取得できた区間だけ表示しています。'), findsOneWidget);
+      expect(find.byKey(const ValueKey('walk-geometry-status')), findsNothing);
+      expect(find.text('一部の徒歩経路を取得できません。取得できた区間だけ表示しています。'), findsNothing);
       expect(find.text('徒歩経路未取得：線は表示していません'), findsNothing);
       expect(
         tester.widget<GoogleMap>(find.byType(GoogleMap)).polylines,
@@ -334,6 +335,55 @@ void main() {
       expect(jsonEncode(geometry.map((g) => g.toJson()).toList()), original);
     },
   );
+
+  for (final response in [
+    (body: '{"status":"no_ground_match"}', code: 200),
+    (body: '{"detail":"walk unavailable"}', code: 503),
+  ]) {
+    testWidgets(
+      'walking failure ${response.code} preserves transit map and expansion',
+      (tester) async {
+        final previous = ApiClient.httpClient;
+        addTearDown(() { ApiClient.httpClient = previous; });
+        configureApiBase(Uri.parse('http://127.0.0.1:8796'));
+        // Distinct cache keys across scenarios.
+        final a = LatLng(35.02 + response.code / 100000, 139);
+        final b = LatLng(a.latitude + .001, 139);
+        final c = LatLng(a.latitude + .002, 139);
+        var requests = 0;
+        ApiClient.httpClient = MockClient((request) async {
+          requests++;
+          return http.Response(response.body, response.code);
+        });
+        final geometry = [
+          RouteMapSegment(kind: 'walk', points: [a, b]),
+          RouteMapSegment(kind: 'bus', points: [b, c]),
+        ];
+        await tester.pumpWidget(CupertinoApp(
+          locale: const Locale('ja'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: CupertinoPageScaffold(child: RouteMapPreview(
+            points: [a, b, c], routeGeometry: geometry,
+            showOpenButton: false,
+          )),
+        ));
+        await tester.pumpAndSettle();
+        expect(requests, 1);
+        expect(find.byKey(const ValueKey('walk-geometry-status')), findsNothing);
+        final map = tester.widget<GoogleMap>(find.byType(GoogleMap));
+        expect(map.polylines.single.points, [b, c]);
+        expect(map.markers.map((m) => m.markerId.value), containsAll(['start', 'end']));
+        await tester.tap(find.byKey(const ValueKey('route-map-expand')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('walk-geometry-status')), findsNothing);
+        expect(tester.widget<GoogleMap>(find.byType(GoogleMap)).polylines.single.points,
+            [b, c]);
+        expect(requests, 1);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 
   Future<void> showMap(
     WidgetTester tester, {
