@@ -4,4 +4,4 @@
 
 東京都交通局公式案内（https://www.kotsu.metro.tokyo.jp/subway/stations/morishita.html ）でS11/E13が共通の駅案内・構内図に掲載される。固定OSM監査で都営のE13ノード5594511143とrelation8267434、入口A1〜A7を確認。既存E13の対応先と一致する場合に限りS11を同じ地上入口施設へ個別追加する候補生成器を用意する。一般的な名前・距離照合への変更ではない。駅構内経路やバリアフリー経路を推定しない。
 
-新宿グループにはサブナードと新宿西口N2等が混在。都営公式の区別 https://www.kotsu.metro.tokyo.jp/subway/map/shinjyuku.html に基づき保留する。東日本橋も候補なしのため保留。242件の候補は未生成・未検証で、runtime loaderにはまだ登録しない。現行本番の暫定対策には一切変更なし。過去ケースの期待値は65/79であり、実際の描画成功率ではない。
+新宿グループにはサブナードと新宿西口N2等が混在。都営公式の区別 https://www.kotsu.metro.tokyo.jp/subway/map/shinjyuku.html に基づき保留する。東日本橋も候補なしのため保留。242件の候補はローカル生成済み。固定SHA256 `571b3328ae070d9ef927cea3a7eb74368da7e09922b90ef75b507729420d3fe5`、追加は森下新宿線1件（`osm-relation-8267434`）、`production_mapping_approved=false`。runtime loaderにローカル候補として固定SHAを登録し、`check_expanded_station_identity.py --morishita` で241件すべての対応維持、森下1件のみの追加、過去10ケースの再照合を検証する。実行結果は未確認。現行本番の暫定対策には一切変更なし。過去ケースの期待値は65/79（241件版63/79から2件増）であり、実際の描画成功率ではない。
