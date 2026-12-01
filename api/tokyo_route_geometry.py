@@ -14,17 +14,21 @@ from route_engine import RouteContractError
 
 
 # Local candidate only; never bundle the unapproved mapping with the image.
-_IDENTITY_SHA = "45daab9e8f77bed7e2ba1731dc47a00a003b98a146a387b4e9c1397882e17d14"
+_IDENTITY_CANDIDATES = {
+    "45daab9e8f77bed7e2ba1731dc47a00a003b98a146a387b4e9c1397882e17d14": 206,
+    "be37026a56e4c187c437e54b20b8b5b52451f9646e3f301758f0699d76853752": 241,
+}
 
 
 def _load_station_identity_candidate(path):
     raw = Path(path).read_bytes()
-    if hashlib.sha256(raw).hexdigest() != _IDENTITY_SHA:
+    digest = hashlib.sha256(raw).hexdigest()
+    if digest not in _IDENTITY_CANDIDATES:
         raise ValueError("Automatic station identity candidate SHA mismatch")
     candidate = json.loads(raw)
     if (candidate["schema"] != "station_facility_identity_candidate/v1"
             or candidate["production_mapping_approved"] is not False
-            or len(candidate["mapping"]) != 206):
+            or len(candidate["mapping"]) != _IDENTITY_CANDIDATES[digest]):
         raise ValueError("Invalid local station identity candidate")
     mapping = candidate["mapping"]
     expected = {r["station_id"] for r in candidate["rows"]
