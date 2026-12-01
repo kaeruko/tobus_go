@@ -18,6 +18,25 @@
 
 確認時点 main 1131ab0f0dca2fa3b9b31ccb7d7d6d35b578b7f4。api/toei_engine.py の find_few_transfers_paths_generator は (boardings, comfort cost) の辞書式順序。api/transit_search_labels.py の priority は標準のfewTransfersで乗車回数を第一、comfort costを第二に比較する。到着時刻を第一にするtimeとは目的関数が異なる。api/tokyo_few_transfers_bounds.py の逆向き下界および既存テストは現行の辞書式順序を前提とする。候補の収集・重複排除にも順序の契約がある。今回の結果はこの設計と整合するが、遅い直通便を選ぶ個別の理由までは未確定。
 
+## 固定データによる再現・直通便照合（追記）
+
+リクエスト（2モードでpref以外同一）: alat=35.675124, alon=139.752749, blat=35.6810221, blon=139.76889409999998, start_time=08:11, target_date_str=2026-12-02, bus_only=false, transport_scope=[toei_bus,toei_subway]。ローカルの toeigo-osm-ui-test-auto にPOST。両応答とも realtime_applied=false, estimated_transfers_enabled=false。生応答は利用者のローカル .automation/court-route-fewTransfers.json と court-route-time.json に保存済み（公開リポジトリへ追加しない）。
+
+| 候補 | 到着 | 所要分 | 乗換 | 徒歩m | 初乗車 |
+| --- | --- | ---: | ---: | ---: | --- |
+| Comfort-1 | 10:48 | 157 | 0 | 656 | 10:27 |
+| Comfort-2 | 10:46 | 155 | 1 | 596 | 10:27 |
+| Comfort-3 | 10:51 | 160 | 1 | 651 | 10:27 |
+| Comfort-4 | 10:48 | 157 | 1 | 656 | 10:27 |
+| Comfort-5 | 10:51 | 160 | 1 | 661 | 10:27 |
+| Fastest | 08:46 | 35 | 1 | 1066 | 08:27 |
+
+少乗換全5候補の初便は route_id=023, trip_id=73601-2-06-170-1018, departureStopId=0466-01。Comfort-1 の待機区間は08:15→10:27（minutesフィールド131、表示時刻差132分）、0965-02着10:43。以前の画面記録よりAPI生応答を正とする。Fastest の初便は route_id=023, trip_id=73507-2-06-170-0819, 0466-01→1336-06（08:27→08:33）、乗換便は route_id=184, trip_id=72414-1-81-170-0817, 1570-02→1008-01（08:38→08:38）。
+
+固定 compiled.pkl.gz を verification.json のSHA-256で照合してロードし、2026-12-02のactive service・route_id=023・0466-01発495〜660分・後続0965-02着の全該当便を抽出。結果は1件のみ: 73601-2-06-170-1018、departure_min=627, arrival_min=643, pickup=0, dropoff=0。APIの直通便と一致。早い同一停留所間・同一路線の直通便の欠落はこの時間窓では認めない。他の乗降地点・系統や原本GTFSとの独立照合までは未実施。
+
+別件: Comfort-4 は同一trip_id=73601-2-06-170-1018を1008-01で分割し、同時刻10:34に再乗車する2つのbus stepを返す。Comfort-1と同一経路・到着時刻・歩行距離で乗換1が余計。候補生成・重複排除の不具合候補として独立調査する。時刻と乗換の改善でこれを隠さない。
+
 ## 改善案（未確定・未実装）
 
 最短到着を基準に、許容できる到着遅延の範囲内で乗換回数を最小化する方式を検討する。例として30分の許容差なら今回の最短08:46に対して09:16まで。10:48の直通便は優先対象外になる。30分は説明用の仮値であり、製品の既定値として未承認。短時間・長距離・低頻度便の実例で評価して決める。
