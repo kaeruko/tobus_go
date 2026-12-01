@@ -7,3 +7,7 @@
 ## 初回準備停止の調査
 
 endpoint単体テスト18/18成功。準備処理は本番endpoint SHA不一致で停止（AWS変更なし）。読み取り診断ではGitの193 LF行に対して本番は193 CRLF行、LF化後のバイト列は完全一致。本番の実測SHA256 `f03a765082d35aa608dac5b7bd90942a79303a10c5d402ec45ded1ff7fedb3c7` を固定し、Git blobの厳密なCRLF表現から同じSHAを再現できることも要求する。比較を無効化せず、未知の改行や内容を許可しない。再実行は未確認。
+
+## ECR push後の停止
+
+ローカル比較成功後、ECR push成功（digest c47160d40af2a270d981685332eb72155b1cd7110bcaef39ee1e9bec73cc0161）。単一manifest形式の条件で停止しLambda更新には未到達。明示的な --resume-pushed-index で当該digestのindexを取得し、唯一のlinux/amd64実行manifestとそれに付随するattestationのみを認める。子manifestのdigestとconfig digestが検証済みローカルimage IDに一致する場合のみ同じイメージを反映する。再build/pushや形式変換はしない。従前の検証原本を保持し再取得した本番baselineも比較する。再開処理は未実行で、indexの実際の内容は未確認。

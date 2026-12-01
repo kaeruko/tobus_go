@@ -59,7 +59,9 @@ def health(url):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--deploy", action="store_true", required=True)
-    parser.parse_args()
+    parser.add_argument("--resume-pushed-index", action="store_true",
+                        help="Use only the pinned already-pushed index, verify its single runnable image")
+    args = parser.parse_args()
     require(not (OUT / "deployment-plan.json").exists(), "existing deployment attempt; inspect evidence")
     build = json.loads((OUT / "build.json").read_text(encoding="utf-8"))
     result = json.loads((OUT / "result.json").read_text(encoding="utf-8"))
@@ -81,21 +83,54 @@ def main():
     require(any(any(s["kind"] == "walk" for s in c.get("route_geometry", []))
                 and any(s["kind"] in ("bus", "rail") for s in c.get("route_geometry", []))
                 for p in before for c in p["candidates"]), "production baseline has no mixed route")
-    save("production-before.json", before)
-    print("Production baseline verified. Pushing exact tested image.", flush=True)
-    auth = OUT / "docker-auth"
-    auth.mkdir(exist_ok=False)
-    password = subprocess.check_output(["aws", "ecr", "get-login-password", "--region", REGION])
-    try:
-        subprocess.run(["docker", "--config", str(auth), "login", "--username", "AWS",
-                        "--password-stdin", REGISTRY], input=password, check=True)
-        subprocess.run(["docker", "tag", TAG, DEST], check=True)
-        subprocess.run(["docker", "--config", str(auth), "push", DEST], check=True)
-    finally:
-        del password
-        subprocess.run(["docker", "--config", str(auth), "logout", REGISTRY], check=True)
-    image, = aws("ecr", "batch-get-image", "--repository-name", REPO,
-                 "--image-ids", "imageTag=walk-overlay-emergency-20261201")["images"]
+    if args.resume_pushed_index:
+        # Explicit resume of the stopped 2026-12-01 attempt. No repush or
+        # format conversion; identify the exact already-tested image by config.
+        previous = json.loads((OUT / "production-before.json").read_text(encoding="utf-8"))
+        require(probe.normalized(previous) == probe.normalized(before),
+                "production route baseline changed since first attempt")
+        save("production-before-resume.json", before)
+        digest = "sha256:c47160d40af2a270d981685332eb72155b1cd7110bcaef39ee1e9bec73cc0161"
+        index, = aws("ecr", "batch-get-image", "--repository-name", REPO,
+                     "--image-ids", "imageDigest=" + digest)["images"]
+        require(index["imageId"]["imageDigest"] == digest, "index digest mismatch")
+        require(index["imageManifestMediaType"] in (
+            "application/vnd.oci.image.index.v1+json",
+            "application/vnd.docker.distribution.manifest.list.v2+json"),
+            f"unexpected index media type: {index['imageManifestMediaType']}")
+        manifest = json.loads(index["imageManifest"])
+        descriptors = manifest["manifests"]
+        runnable = [d for d in descriptors if d.get("platform") == {"architecture": "amd64", "os": "linux"}]
+        require(len(runnable) == 1, "expected exactly one linux/amd64 image")
+        child = runnable[0]
+        for descriptor in descriptors:
+            if descriptor is child:
+                continue
+            require(descriptor.get("platform") == {"architecture": "unknown", "os": "unknown"}
+                    and descriptor.get("annotations", {}).get("vnd.docker.reference.type") == "attestation-manifest"
+                    and descriptor.get("annotations", {}).get("vnd.docker.reference.digest") == child["digest"],
+                    "unexpected additional manifest in index")
+        image, = aws("ecr", "batch-get-image", "--repository-name", REPO,
+                     "--image-ids", "imageDigest=" + child["digest"])["images"]
+        require(image["imageId"]["imageDigest"] == child["digest"], "child digest mismatch")
+        save("pushed-index-evidence.json", {"index": index, "child": image})
+        print("Verified pinned index and single linux/amd64 image; checking config digest.", flush=True)
+    else:
+        save("production-before.json", before)
+        print("Production baseline verified. Pushing exact tested image.", flush=True)
+        auth = OUT / "docker-auth"
+        auth.mkdir(exist_ok=False)
+        password = subprocess.check_output(["aws", "ecr", "get-login-password", "--region", REGION])
+        try:
+            subprocess.run(["docker", "--config", str(auth), "login", "--username", "AWS",
+                            "--password-stdin", REGISTRY], input=password, check=True)
+            subprocess.run(["docker", "tag", TAG, DEST], check=True)
+            subprocess.run(["docker", "--config", str(auth), "push", DEST], check=True)
+        finally:
+            del password
+            subprocess.run(["docker", "--config", str(auth), "logout", REGISTRY], check=True)
+        image, = aws("ecr", "batch-get-image", "--repository-name", REPO,
+                     "--image-ids", "imageTag=walk-overlay-emergency-20261201")["images"]
     require(image["imageManifestMediaType"] in ("application/vnd.docker.distribution.manifest.v2+json",
                                                 "application/vnd.oci.image.manifest.v1+json"), "unsupported image manifest")
     manifest = json.loads(image["imageManifest"])
