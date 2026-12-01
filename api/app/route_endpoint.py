@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -113,6 +114,23 @@ def _http_error(error: Exception) -> HTTPException:
     return HTTPException(500, detail=detail)
 
 
+def _temporarily_hide_transit_walk_geometry(payload: dict[str, Any]) -> None:
+    """Explicit incident mitigation: keep transit map, suppress only walk lines.
+
+    Do not change route steps, points, times, metrics, or fares. Walking-only
+    routes retain their full geometry; never emit an empty typed geometry or
+    label an unverified line as OSM. This is not a walking routing fix.
+    """
+    for candidate in payload["candidates"]:
+        if "route_geometry" not in candidate:
+            continue
+        geometry = candidate["route_geometry"]
+        if any(segment["kind"] in ("bus", "rail") for segment in geometry):
+            candidate["route_geometry"] = [
+                segment for segment in geometry if segment["kind"] != "walk"
+            ]
+
+
 def register_route_endpoint(
     app: Any,
     *,
@@ -123,6 +141,9 @@ def register_route_endpoint(
     if not isinstance(request_model, type) or not issubclass(request_model, ApiRouteRequest):
         raise ValueError("explicit route request model required")
     route_lock = lock or asyncio.Lock()
+    temporary_walk_setting = os.environ.get("TOKYO_TEMP_HIDE_WALK_MAP_GEOMETRY", "0")
+    if temporary_walk_setting not in ("0", "1"):
+        raise ValueError("TOKYO_TEMP_HIDE_WALK_MAP_GEOMETRY must be 0 or 1")
 
     async def route_start(request: ApiRouteRequest):
         if getattr(app.state, "loading_status", "starting") != "ready":
@@ -177,6 +198,8 @@ def register_route_endpoint(
                     )
                 except ValueError as error:
                     raise RouteContractError(f"Scoped route fare context is invalid: {error}") from error
+            if city_key == "tokyo" and temporary_walk_setting == "1":
+                _temporarily_hide_transit_walk_geometry(payload)
             return payload
         except (
             RouteInputError,

@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import unittest
+from copy import deepcopy
+from unittest.mock import patch
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app.route_endpoint import register_route_endpoint
+from app.route_endpoint import register_route_endpoint, _temporarily_hide_transit_walk_geometry
 from route_engine import (
     RouteCandidate,
     RouteContractError,
@@ -56,6 +58,28 @@ def _payload(**overrides):
 
 
 class SharedRouteEndpointTest(unittest.TestCase):
+    def test_temporary_walk_map_projection_only_changes_mixed_geometry(self):
+        walk = {"kind": "walk", "points": [[35, 139], [35.001, 139]]}
+        bus = {"kind": "bus", "points": [[35.001, 139], [35.002, 139]]}
+        rail = {"kind": "rail", "points": [[35.002, 139], [35.003, 139]]}
+        payload = {"candidates": [
+            {"route_geometry": [walk, bus, walk, rail], "steps": [{"kind": "walk"}],
+             "points": [[35, 139], [35.003, 139]], "total_time": 20,
+             "walking_distance_meters": 123, "fare": {"amount": 210}},
+            {"route_geometry": [walk], "total_time": 5},
+            {"route_geometry": [rail], "total_time": 8},
+            {"points": [[35, 139], [35.001, 139]]},
+        ], "meta": {"test": True}}
+        expected = deepcopy(payload)
+        expected["candidates"][0]["route_geometry"] = [bus, rail]
+        _temporarily_hide_transit_walk_geometry(payload)
+        self.assertEqual(payload, expected)
+
+    def test_temporary_walk_map_flag_invalid_fails_at_registration(self):
+        with patch.dict("os.environ", {"TOKYO_TEMP_HIDE_WALK_MAP_GEOMETRY": "true"}):
+            with self.assertRaisesRegex(ValueError, "must be 0 or 1"):
+                _client(_RecordingEngine(), city_key="tokyo")
+
     def test_api_alias_is_normalized_before_engine_call(self) -> None:
         engine = _RecordingEngine()
         response = _client(engine).post("/route", json=_payload())
