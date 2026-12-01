@@ -6,6 +6,7 @@ outside a new exclusive local evidence report. On failure retain diagnostics.
 import copy
 import hashlib
 import json
+import os
 import socket
 import subprocess
 import sys
@@ -30,6 +31,7 @@ PORT = 18082
 BASE = f"http://127.0.0.1:{PORT}"
 REPORT = OUTPUT / "http-integration.jsonl"
 OLD = "toeigo-osm-ui-test-arrival"
+INHERITED_ENV = ("GOOGLE_MAPS_API_KEY", "ODPT_API_TOKEN")
 TRAFFIC_SHA = {
     "app_data.pkl": "ca84a9727f181c9cf0df481515d3bf533ff9126a04329584d0d4d918774132e2",
     "compiled.pkl.gz": "bcfc2b446ab2ad2a8bfafa153cd7a68cc555c6b08cfac83b1a59dfc438e32100",
@@ -83,8 +85,18 @@ def main():
         "OSM_DISPLAY_NETWORK_SHA256": NETWORK_SHA,
         "TOKYO_FEW_TRANSFERS_ARRIVAL_SLACK_MIN": "30",
     }
-    changed = {k for k in oldenv if oldenv[k] != defaults.get(k)}
-    require(changed <= explicit.keys(), f"unexpected reference environment overrides: {sorted(changed - explicit.keys())}")
+    allowed_overrides = set(explicit) | set(INHERITED_ENV)
+    changed = {k for k in oldenv.keys() | defaults.keys() if oldenv.get(k) != defaults.get(k)}
+    require(changed <= allowed_overrides,
+            f"unexpected reference environment overrides: {sorted(changed - allowed_overrides)}")
+    require(all(key in oldenv for key in INHERITED_ENV),
+            "missing required reference credential environment variable")
+    # Copy only the two explicitly named settings from the local reference.
+    # Docker receives values from its process environment, not argv or a file.
+    # Never include these values in diagnostics or the saved evidence.
+    child_env = os.environ.copy()
+    for key in INHERITED_ENV:
+        child_env[key] = oldenv[key]
     require(NAME not in cmd("docker", "ps", "-a", "--format", "{{.Names}}").splitlines(),
             f"container already exists: {NAME}")
     with socket.socket() as sock:
@@ -109,6 +121,8 @@ def main():
                "-p", f"127.0.0.1:{PORT}:8080"]
     for key, value in explicit.items():
         command += ["--env", f"{key}={value}"]
+    for key in INHERITED_ENV:
+        command += ["--env", key]
     for source, target in mounts:
         command += ["--mount", f"type=bind,source={source},target={target},readonly"]
     command += ["--entrypoint", "/var/lang/bin/python", IMAGE, "/benchmark.py"]
@@ -126,8 +140,15 @@ def main():
     with REPORT.open("x", encoding="utf-8") as report:
         record(report, kind="manifest", git_head=cmd("git", "rev-parse", "HEAD"),
                image=IMAGE, network_sha256=NETWORK_SHA, mapping_sha256=MAPPING_SHA, port=PORT)
-        cid = cmd(*command)
+        cid = subprocess.check_output(command, cwd=ROOT, env=child_env,
+                                      text=True, encoding="utf-8").strip()
         record(report, kind="container", id=cid, name=NAME)
+        actual_env = dict(x.split("=", 1) for x in state(NAME)["Config"]["Env"])
+        expected_env = dict(defaults, **explicit)
+        for key in INHERITED_ENV:
+            expected_env[key] = oldenv[key]
+        require(actual_env == expected_env, "new trial environment mismatch")
+        record(report, kind="environment_verified", inherited_names=list(INHERITED_ENV))
         print(f"Started {NAME} on {BASE}", flush=True)
         deadline = time.monotonic() + 120
         while True:
