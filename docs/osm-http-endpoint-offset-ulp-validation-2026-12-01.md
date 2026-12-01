@@ -68,3 +68,43 @@ python -X utf8 api/benchmarks/osm_facility_batch_2026_11_30/http_compare.py --ex
 ## 本番保留
 
 `TOKYO_API_AUTO_DEPLOY=false` を維持。候補データ・ODbL公開配布先・Lambda・アプリ配布は更新していない。本番反映の可否は今回の検証結果と残存課題を基に別途判断する。従来の全域所属・地上接続・駅partition・保留施設・実機/AWSの未確認項目は、1 ULP仕様承認だけでは解消しない。
+
+## 本日の終了・明日の再開
+
+2026-12-01 JST、利用者の指示によりここで終了。CIの完了を待たず、追加のコード変更・コミット・push・本番デプロイは行わない。この追記は未コミットのまま保存する。
+
+### 保存済みの結果
+
+- mainのpush済みコミット：`1f984e3eccc2d21739b5f20c0e3edf436813b96a`。
+- 固定66件は64件完全一致＋2件の承認済み+1 ULPで成功。経路座標・施設ID・入口ID・statusは一致。固定期待値のバイト列と候補データSHAは不変。
+- 最終ソースで、8 workerの徒歩32件＋検索1件、424施設catalog、未知ID422、検索3例の旧/候補・表示前後一致を確認。
+- 全Python938件成功、全Flutter821件成功・既存1件skip。Flutter analyze終了0（既存102指摘）。ULP境界・異常値等の追加5テスト成功。
+- 最終性能：同一11組の未キャッシュp50は旧47.94ms／候補48.43ms、p95は旧257.13ms／候補226.10ms。同一12組のwarm p50は旧1.96ms／候補1.72ms。
+- 候補の最終RSSは1532.86MiB、cgroup peakは1593.51MiB（上限3008MiB、OOMなし）。候補初回OSM723.26ms、app startup5988.69ms。詳細な性能・旧側メモリは上表と `docker-final/summary.json` に保存済み。
+- 原本：`.automation/osm-http-ulp-2026-12-01/`。最終ライブ試行は `docker-final/`、66件の比較は `final-66-compare.json`。先行成功・Docker停止中の失敗ログも保全した。
+
+### 未完了事項
+
+- [CI run 46452101053](https://github.com/kaeruko/tobus_go/actions/runs/46452101053) の全8ジョブ成功は未確認。最後の取得時点では5ジョブ成功、Flutter/Android・iOS・Windows release AABの3ジョブはビルド中だった。終了指示後の状態を取得していないため、現在も実行中とは断定しない。
+- CI最終結果・全ジョブログの保存、CI完了後のTokyo API deploy workflowのskip確認は未実施。途中記録は `ci/current.json` と `ci/runs-start.json` にある。
+- `TOKYO_API_AUTO_DEPLOY=false` はpush後に確認済み（`auto-deploy-post-push.txt`）。終了時点での再照会・本番Lambdaの開始時状態との最終再照合は未実施。今回AWSへの書き込みは行っていない。
+- AWS cold/p99、実機、残存する施設・地上接続品質、ODbL公開配布と本番反映の判断は引き続き別途。今回のローカル成功で承認済みとはしない。
+
+### 明日の再開手順
+
+1. **run ID 46452101053の結果確認から開始する。** `gh run view 46452101053 --json headSha,status,conclusion,url,jobs` を読み、headShaが上記1f984e3と一致することと、全8ジョブの結論を確認する。失敗・未完了を成功扱いしない。
+2. 再開時の未コミット差分を先に保全する。この報告書の追記、既存の翻訳生成4ファイル、無関係の東京検索調査ディレクトリを上書きしない。main/HEADとリモートmainの先行・差分も確認する。
+3. 完了結果と全ジョブログを新しい原本ファイルとして `ci/` 配下へ保存する。過去コミットのCI結果を流用しない。失敗があればまずログと原因を報告し、検証条件や製品期待値を変えない。
+4. 読み取り専用で `TOKYO_API_AUTO_DEPLOY=false` と、当該コミットのTokyo API deploy workflowがskipされたことを確認する。本番Lambdaのimage/RevisionId等を `production-start.json` と再照合し、結果を保存する。AWS更新やworkflow_dispatchは実行しない。
+5. CI結果・停止設定・不変確認を本報告へ追記し、利用者へ最終結果を報告する。データ公開・本番反映の判断は別途受ける。今回の終了指示を根拠に追加のコード変更・コミット・push・デプロイを実施しない。
+
+## 2026-12-01 最終確認
+
+- main: 1f984e3eccc2d21739b5f20c0e3edf436813b96a
+- CI run 46452101053: 全8ジョブ成功。
+- Tokyo API deploy run 46454560410: skipped。
+- TOKYO_API_AUTO_DEPLOY=false を再確認。
+- 本番Lambdaのimage、revision、state、memoryは開始時点と全4項目一致。
+- CI最終結果、全ジョブログ、自動デプロイ設定、Lambda比較原本を保存済み。
+- ULP検証およびローカルDocker性能検証を完了とする。
+- AWS実環境での性能、旧アプリとの互換性、実機検証、ODbL公開、本番反映は引き続き保留。
