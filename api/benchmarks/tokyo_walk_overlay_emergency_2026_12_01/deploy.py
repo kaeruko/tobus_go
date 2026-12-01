@@ -61,7 +61,11 @@ def main():
     parser.add_argument("--deploy", action="store_true", required=True)
     parser.add_argument("--resume-pushed-index", action="store_true",
                         help="Use only the pinned already-pushed index, verify its single runnable image")
+    parser.add_argument("--verify-manifest-id", action="store_true",
+                        help="Explicitly verify the tested Docker ID against the pinned index or runnable manifest digest")
     args = parser.parse_args()
+    require(not args.verify_manifest_id or args.resume_pushed_index,
+            "--verify-manifest-id requires --resume-pushed-index")
     require(not (OUT / "deployment-plan.json").exists(), "existing deployment attempt; inspect evidence")
     build = json.loads((OUT / "build.json").read_text(encoding="utf-8"))
     result = json.loads((OUT / "result.json").read_text(encoding="utf-8"))
@@ -89,7 +93,13 @@ def main():
         previous = json.loads((OUT / "production-before.json").read_text(encoding="utf-8"))
         require(probe.normalized(previous) == probe.normalized(before),
                 "production route baseline changed since first attempt")
-        save("production-before-resume.json", before)
+        if args.verify_manifest_id:
+            prior = json.loads((OUT / "production-before-resume.json").read_text(encoding="utf-8"))
+            require(probe.normalized(prior) == probe.normalized(before),
+                    "production baseline changed since resume")
+            save("production-before-manifest-verification.json", before)
+        else:
+            save("production-before-resume.json", before)
         digest = "sha256:c47160d40af2a270d981685332eb72155b1cd7110bcaef39ee1e9bec73cc0161"
         index, = aws("ecr", "batch-get-image", "--repository-name", REPO,
                      "--image-ids", "imageDigest=" + digest)["images"]
@@ -113,8 +123,14 @@ def main():
         image, = aws("ecr", "batch-get-image", "--repository-name", REPO,
                      "--image-ids", "imageDigest=" + child["digest"])["images"]
         require(image["imageId"]["imageDigest"] == child["digest"], "child digest mismatch")
-        save("pushed-index-evidence.json", {"index": index, "child": image})
-        print("Verified pinned index and single linux/amd64 image; checking config digest.", flush=True)
+        evidence = {"index": index, "child": image}
+        if args.verify_manifest_id:
+            prior = json.loads((OUT / "pushed-index-evidence.json").read_text(encoding="utf-8"))
+            require(prior == evidence, "pinned remote index evidence changed")
+            save("pushed-index-manifest-verification.json", evidence)
+        else:
+            save("pushed-index-evidence.json", evidence)
+        print("Verified pinned index and single linux/amd64 image.", flush=True)
     else:
         save("production-before.json", before)
         print("Production baseline verified. Pushing exact tested image.", flush=True)
@@ -134,7 +150,21 @@ def main():
     require(image["imageManifestMediaType"] in ("application/vnd.docker.distribution.manifest.v2+json",
                                                 "application/vnd.oci.image.manifest.v1+json"), "unsupported image manifest")
     manifest = json.loads(image["imageManifest"])
-    require(manifest["config"]["digest"] == build["image_id"], "pushed image differs from tested image")
+    config_digest = manifest["config"]["digest"]
+    if args.verify_manifest_id:
+        # Docker's local ID may identify a manifest/index instead of config.
+        # This is an explicit different identity proof, NOT a bypass: exact
+        # digest equality binds every descriptor and the sole runnable image.
+        identity = {"tested_id": build["image_id"], "index_digest": digest,
+                    "runnable_digest": child["digest"], "config_digest": config_digest}
+        print(json.dumps(identity, indent=2), flush=True)
+        require(build["image_id"] in (digest, child["digest"]),
+                f"tested local ID is neither the exact pinned index nor runnable manifest: {identity}")
+        save("manifest-identity-proof.json", identity)
+        print("Exact manifest identity verified.", flush=True)
+    else:
+        require(config_digest == build["image_id"],
+                f"pushed image differs from tested image: config={config_digest}, tested={build['image_id']}")
     new = REGISTRY + "/" + REPO + "@" + image["imageId"]["imageDigest"]
     require(current() == old, "production changed during preparation")
     save("deployment-plan.json", {"old": old, "new": new, "queries": queries})
