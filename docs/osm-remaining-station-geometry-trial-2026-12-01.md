@@ -14,4 +14,6 @@ STEP 54のユーザー提示ログで、新宿のE27 stop_area relation 7929876�
 
 STEP 60初回実行は事前検証で停止（既存コンテナの GOOGLE_MAPS_API_KEY / ODPT_API_TOKEN が許可リスト外）。ネットワーク、対応表、交通データ、イメージのSHA検証後、コンテナ起動・報告ファイル作成前の停止。両変数は既存ローカル18081の値を変更せずにDocker子プロセス環境から明示的に引き継ぎ、コマンド引数・Git・検証ログへ値を記録しない。新コンテナ環境が固定イメージの既定値と指定変更・引継ぎ値の組合せに完全一致することを確認する。その他の未知の差異は引き続き拒否する。再実行未確認。
 
-STEP 60修正版はコンテナ起動と環境一致確認後、初回health HTTPでRemoteDisconnectedにより停止。ユーザー提示のdocker ps、logs、healthで同一18082が稼働しreadyであることを確認（VmRSS 1457967104 bytes）。元の報告を保持し、明示的な --resume のみ既存コンテナID、イメージ、環境、ポート、リソース、読み取り専用マウントとコンテナ内の固定ファイルSHAを検証して新規 http-integration-resume.jsonl に全HTTP試験を記録する。再起動や別経路への自動フォールバックなし。再開試験未実行。
+STEP 60修正版はコンテナ起動と環境一致確認後、初回health HTTPでRemoteDisconnectedにより停止。ユーザー提示のdocker ps、logs、healthで同一18082が稼働しreadyであることを確認（VmRSS 1457967104 bytes）。元の報告を保持し、明示的な --resume のみ既存コンテナID、イメージ、環境、ポート、リソース、読み取り専用マウントとコンテナ内の固定ファイルSHAを検証して新規 http-integration-resume.jsonl に全HTTP試験を記録する。再起動や別経路への自動フォールバックなし。STEP 60のユーザー提示再開ログでPASS。426施設カタログ一致、既存66 geometry HTTP比較のうち64完全一致・2件は従来から許容している endpoint_offsets_m の1 ULP差のみ（case 7 end、case 15 start、170.1486111809285→170.14861118092853）。10条件×2モードの全20検索応答一致（生成step_idと施設ID更新のみ除外）、fewTransfersの79駅端点全対応、新規6入口往復12/12 available。health ready、VmRSS 1689522176 bytes、memory.peak 1874518016 bytes、memory.max 3154116608 bytes。性能の分位点・実際の屋内徒歩経路・全駅対応はこの試験の証明範囲外。元の中断ログと再開ログはローカルに保存。
+
+次段階：現行Flutterの失敗時エラー帯抑制仕様に合わせ、既存live widget testの旧表示期待2箇所のみ修正する。通常テストとdebugビルド（API_BASE=http://127.0.0.1:18082、OSM_AUTO_STATION_ENTRANCES=true）で自動入口、乗車線維持、地図拡大を確認する。実機の検索位置が固定HTTPケースと一致するとは限らない。テスト・実機確認は未実行。本番反映、ストアビルド、30分設定の製品既定化、未承認データの公開は行わない。

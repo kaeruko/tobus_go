@@ -219,7 +219,8 @@ void main() {
         expect(find.text('© OpenStreetMap contributors'), findsOneWidget);
       } else {
         expect(map.polylines, isEmpty);
-        expect(find.text('徒歩経路未取得：線は表示していません'), findsOneWidget);
+        expect(find.text('徒歩経路未取得：線は表示していません'), findsNothing);
+        expect(find.byKey(const ValueKey('walk-geometry-status')), findsNothing);
       }
       expect(jsonEncode(geometry.map((s) => s.toJson()).toList()), original);
       await tester.pump();
@@ -316,7 +317,8 @@ void main() {
     expect(map.polylines, hasLength(1));
     expect(map.polylines.single.points, ride.points);
     expect(map.polylines.single.patterns, isEmpty);
-    expect(find.text('徒歩経路未取得：線は表示していません'), findsOneWidget);
+    expect(find.text('徒歩経路未取得：線は表示していません'), findsNothing);
+    expect(find.byKey(const ValueKey('walk-geometry-status')), findsNothing);
     expect(jsonEncode([walk.toJson(), ride.toJson()]), original);
   });
 
