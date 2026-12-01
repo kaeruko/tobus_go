@@ -81,6 +81,21 @@ class RouteWalkDisplayController extends ChangeNotifier {
     final generation = ++_generation;
     _lines.clear();
     final geometry = _geometry;
+    // Recompute exact server identities from the current geometry.
+    final resolvedSelections = Map<int, DisplayWalkFacilitySelection>.of(_selections);
+    if (geometry != null) {
+      for (var i = 0; i < geometry.length; i++) {
+        final segment = geometry[i];
+        if (segment.startStationId != null || segment.endStationId != null) {
+          if (segment.startFacilityId == null && segment.endFacilityId == null) {
+            resolvedSelections.remove(i);
+          } else {
+            resolvedSelections[i] = (startId: segment.startFacilityId, endId: segment.endFacilityId);
+          }
+        }
+      }
+    }
+    _selections = Map.unmodifiable(resolvedSelections);
     final selections = _selections;
     _notifyAfterFrame();
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -112,6 +127,15 @@ class RouteWalkDisplayController extends ChangeNotifier {
     DisplayWalkFacilitySelection? selection,
     int generation,
   ) async {
+    if ((segment.startStationId != null && segment.startFacilityId == null) ||
+        (segment.endStationId != null && segment.endFacilityId == null)) {
+      // Do not retry an unresolved station as an ordinary coordinate request.
+      if (!_disposed && generation == _generation) {
+        _lines[index] = const DisplayWalkLine('unavailable');
+        _notifyAfterFrame();
+      }
+      return;
+    }
     DisplayWalkLine line;
     try {
       line = await _service.getThrough(

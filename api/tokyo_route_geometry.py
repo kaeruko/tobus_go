@@ -4,9 +4,56 @@ Ground walks follow the selected OSM edges. Other stop-to-stop lines are schemat
 produce geometry; boarding, alighting, and waiting never invent a connection.
 """
 
+import hashlib
+import json
 import math
+import os
+from pathlib import Path
 
 from route_engine import RouteContractError
+
+
+# Local candidate only; never bundle the unapproved mapping with the image.
+_IDENTITY_SHA = "45daab9e8f77bed7e2ba1731dc47a00a003b98a146a387b4e9c1397882e17d14"
+
+
+def _load_station_identity_candidate(path):
+    raw = Path(path).read_bytes()
+    if hashlib.sha256(raw).hexdigest() != _IDENTITY_SHA:
+        raise ValueError("Automatic station identity candidate SHA mismatch")
+    candidate = json.loads(raw)
+    if (candidate["schema"] != "station_facility_identity_candidate/v1"
+            or candidate["production_mapping_approved"] is not False
+            or len(candidate["mapping"]) != 206):
+        raise ValueError("Invalid local station identity candidate")
+    mapping = candidate["mapping"]
+    expected = {r["station_id"] for r in candidate["rows"]
+                if r["status"] == "candidate_unique"}
+    if set(mapping) != expected:
+        raise ValueError("Station identity candidate evidence mismatch")
+    return mapping
+
+
+_IDENTITY_PATH = os.environ.get("OSM_STATION_IDENTITY_CANDIDATE")
+_STATION_MAP = (_load_station_identity_candidate(_IDENTITY_PATH)
+                if _IDENTITY_PATH is not None else None)
+
+
+def station_identity_trial_enabled():
+    return _STATION_MAP is not None
+
+
+def station_display_fields(node, side):
+    """Use the exact selected physical graph node, never nearby coordinates."""
+    if (_STATION_MAP is None or not isinstance(node, tuple) or len(node) != 2
+            or node[0] != "phys" or not isinstance(node[1], str)
+            or not node[1].startswith("odpt.Station:")):
+        return {}
+    station_id = node[1]
+    fields = {f"{side}_station_id": station_id}
+    if station_id in _STATION_MAP:
+        fields[f"{side}_facility_id"] = _STATION_MAP[station_id]
+    return fields
 
 
 def _node_point(graph, node):
@@ -102,12 +149,19 @@ def path_to_route_geometry(graph, path, *, virtual_dest_connections=None):
         else:
             points = [_node_point(graph, source), _node_point(graph, destination)]
         attribution = {"source": "openstreetmap"} if osm else {}
+        start_fields = station_display_fields(source, "start") if kind == "walk" and not osm else {}
+        end_fields = station_display_fields(destination, "end") if kind == "walk" and not osm else {}
         if (segments and segments[-1]["kind"] == kind
                 and segments[-1].get("source") == attribution.get("source")
                 and segments[-1]["points"][-1] == points[0]):
             segments[-1]["points"].extend(
                 b for a, b in zip(points, points[1:]) if a != b
             )
+            if kind == "walk" and not osm:
+                segments[-1].pop("end_station_id", None)
+                segments[-1].pop("end_facility_id", None)
+                segments[-1].update(end_fields)
         else:
-            segments.append({"kind": kind, "points": points, **attribution})
+            segments.append({"kind": kind, "points": points, **attribution,
+                             **start_fields, **end_fields})
     return segments

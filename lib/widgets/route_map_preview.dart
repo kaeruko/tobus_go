@@ -470,8 +470,12 @@ class _RouteMapPreviewState extends State<RouteMapPreview> {
   }
 
   Widget _toolbar(AppLocalizations l10n, LatLng center, double zoom) {
+    const automaticTrial = bool.fromEnvironment('OSM_AUTO_STATION_ENTRANCES');
+    final hasAutomaticIdentity = _routeGeometry?.any(
+      (s) => s.startStationId != null || s.endStationId != null,
+    ) ?? false;
     final station =
-        widget.interactive &&
+        !automaticTrial && !hasAutomaticIdentity && widget.interactive &&
         (_routeGeometry?.any(
               (s) => s.kind == 'walk' && s.source != 'openstreetmap',
             ) ??

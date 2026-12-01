@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 
 import networkx as nx
 
@@ -80,6 +81,26 @@ class TokyoRouteGeometryTest(unittest.TestCase):
             segments[-1],
             {"kind": "walk", "points": [[35.004, 139.0], [35.0045, 139.0005]]},
         )
+
+    def test_automatic_identity_uses_exact_selected_station_node(self):
+        station = ("phys", "odpt.Station:Toei.Mita.Otemachi")
+        other = ("phys", "odpt.Station:Toei.Mita.Hibiya")
+        graph = nx.DiGraph()
+        graph.add_node(self.origin, lat=35.0, lon=139.0)
+        graph.add_node(station, lat=35.001, lon=139.0)
+        graph.add_node(other, lat=35.002, lon=139.0)
+        graph.add_edge(self.origin, station, etype="walk")
+        graph.add_edge(station, other, etype="walk")
+        with patch("tokyo_route_geometry._STATION_MAP", {station[1]: "osm-relation-99"}):
+            incoming = path_to_route_geometry(graph, [self.origin, station])[0]
+            self.assertEqual(incoming["end_station_id"], station[1])
+            self.assertEqual(incoming["end_facility_id"], "osm-relation-99")
+            merged = path_to_route_geometry(graph, [self.origin, station, other])[0]
+            self.assertEqual(merged["end_station_id"], other[1])
+            self.assertNotIn("end_facility_id", merged)
+            outgoing = path_to_route_geometry(graph, [station, other])[0]
+            self.assertEqual(outgoing["start_facility_id"], "osm-relation-99")
+            self.assertNotIn("end_facility_id", outgoing)
 
     def test_invalid_coordinates_raise_instead_of_drawing_fake_geometry(self):
         self.graph.nodes[self.next_stop]["lat"] = float("nan")

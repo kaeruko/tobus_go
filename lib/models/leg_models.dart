@@ -120,6 +120,9 @@ class Leg {
           'kind': segment['kind'],
           'points': points,
           if (segment.containsKey('source')) 'source': segment['source'],
+          for (final key in ['start_station_id', 'end_station_id',
+            'start_facility_id', 'end_facility_id'])
+            if (segment.containsKey(key)) key: segment[key],
         });
       }
       candidateJson['route_geometry'] = decoded;
@@ -203,6 +206,10 @@ class Leg {
             {
               'kind': segment.kind,
               if (segment.source != null) 'source': segment.source,
+              if (segment.startStationId != null) 'start_station_id': segment.startStationId,
+              if (segment.endStationId != null) 'end_station_id': segment.endStationId,
+              if (segment.startFacilityId != null) 'start_facility_id': segment.startFacilityId,
+              if (segment.endFacilityId != null) 'end_facility_id': segment.endFacilityId,
               'coordinates': [
                 for (final point in segment.points)
                   ...[point.latitude, point.longitude],

@@ -238,6 +238,44 @@ void main() {
     },
   );
 
+  testWidgets('automatic station identity requests a facility without manual UI', (tester) async {
+    final previous = ApiClient.httpClient;
+    addTearDown(() { ApiClient.httpClient = previous; });
+    configureApiBase(Uri.parse('http://127.0.0.1:8795'));
+    const a = LatLng(35.01, 139), b = LatLng(35.011, 139);
+    final requests = <Uri>[];
+    ApiClient.httpClient = MockClient((request) async {
+      requests.add(request.url);
+      return http.Response(jsonEncode({
+        'status': 'available', 'source': 'openstreetmap',
+        'points': [[a.latitude, a.longitude], [b.latitude, b.longitude]],
+        'endpoint_access': [{'kind': 'ground_projection'}, {'facility_id': 'osm-relation-99'}],
+      }), 200);
+    });
+    final segment = RouteMapSegment.fromJson({
+      'kind': 'walk', 'points': [[a.latitude, a.longitude], [b.latitude, b.longitude]],
+      'end_station_id': 'odpt.Station:Toei.Mita.Otemachi',
+      'end_facility_id': 'osm-relation-99',
+    });
+    await tester.pumpWidget(CupertinoApp(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: CupertinoPageScaffold(child: RouteMapPreview(
+        points: const [a, b], routeGeometry: [segment],
+      )),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('walk-station-entrances')), findsNothing);
+    expect(requests.single.queryParameters['end_facility_id'], 'osm-relation-99');
+    expect(tester.widget<GoogleMap>(find.byType(GoogleMap)).polylines, hasLength(1));
+    expect(tester.widget<GoogleMap>(find.byType(GoogleMap)).markers.any(
+      (m) => m.markerId.value == 'walk-facility-0-end'), isTrue);
+    await tester.tap(find.byKey(const ValueKey('route-map-expand')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('walk-station-entrances')), findsNothing);
+    expect(requests, hasLength(1));
+  });
+
   testWidgets(
     'partial walking availability describes only the retrieved sections',
     (tester) async {

@@ -39,6 +39,7 @@ from transport_scope import (
 )
 from tokyo_metro_gtfs import scoped_timetable_manager
 from tokyo_osm_walk import coordinate_routes, endpoint_graph, loaded_network
+from tokyo_route_geometry import station_display_fields, station_identity_trial_enabled
 
 
 _TOKYO_TIMEZONE = ZoneInfo("Asia/Tokyo")
@@ -561,10 +562,19 @@ class TokyoRouteEngine:
                     raise RouteContractError(
                         "Tokyo route geometry has no origin walking endpoint"
                     )
-                geometry.insert(0, {
+                approach = {
                     "kind": "walk",
                     "points": [[alat, alon], candidate["points"][1]],
-                })
+                }
+                if station_identity_trial_enabled():
+                    selected_origin = candidate["path"][0]
+                    if selected_origin not in g:
+                        raise RouteContractError("Selected origin node is absent")
+                    data = g.nodes[selected_origin]
+                    if list(candidate["points"][1]) != [float(data["lat"]), float(data["lon"])]:
+                        raise RouteContractError("Selected origin geometry identity mismatch")
+                    approach.update(station_display_fields(selected_origin, "end"))
+                geometry.insert(0, approach)
 
             _require_official_english_candidate(candidate)
             candidate["official_english_names"] = True

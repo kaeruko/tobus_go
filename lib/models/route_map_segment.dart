@@ -5,14 +5,39 @@ class RouteMapSegment {
   final String kind; // walk, bus, rail
   final List<LatLng> points;
   final String? source;
+  final String? startStationId;
+  final String? endStationId;
+  final String? startFacilityId;
+  final String? endFacilityId;
 
-  RouteMapSegment({required this.kind, required List<LatLng> points, this.source})
+  RouteMapSegment({
+    required this.kind,
+    required List<LatLng> points,
+    this.source,
+    this.startStationId,
+    this.endStationId,
+    this.startFacilityId,
+    this.endFacilityId,
+  })
       : points = List<LatLng>.unmodifiable(points) {
     if (kind != 'walk' && kind != 'bus' && kind != 'rail') {
       throw FormatException('Unknown route geometry kind: $kind');
     }
     if (source != null && (source != 'openstreetmap' || kind != 'walk')) {
       throw FormatException('Invalid route geometry source for $kind: $source');
+    }
+    for (final side in [
+      (station: startStationId, facility: startFacilityId),
+      (station: endStationId, facility: endFacilityId),
+    ]) {
+      if (side.station == null && side.facility == null) continue;
+      if (kind != 'walk' || source != null ||
+          side.station == null ||
+          !RegExp(r'^odpt\.Station:[A-Za-z0-9_.-]+$').hasMatch(side.station!) ||
+          (side.facility != null &&
+              !RegExp(r'^osm-((stop-area-group|node|way|relation)-[1-9][0-9]*|station-partition-[1-9][0-9]*(-[1-9][0-9]*)+)$').hasMatch(side.facility!))) {
+        throw const FormatException('Invalid automatic walking station identity');
+      }
     }
     if (points.length < 2) {
       throw FormatException(
@@ -64,7 +89,22 @@ class RouteMapSegment {
         ),
       );
     }
-    return RouteMapSegment(kind: kind, points: points, source: source as String?);
+    String? identity(String key) {
+      final value = raw[key];
+      if (value != null && value is! String) {
+        throw FormatException('Invalid route geometry identity: $key');
+      }
+      return value as String?;
+    }
+    return RouteMapSegment(
+      kind: kind,
+      points: points,
+      source: source as String?,
+      startStationId: identity('start_station_id'),
+      endStationId: identity('end_station_id'),
+      startFacilityId: identity('start_facility_id'),
+      endFacilityId: identity('end_facility_id'),
+    );
   }
 
   static List<RouteMapSegment> listFromJson(Object? raw) {
@@ -79,6 +119,10 @@ class RouteMapSegment {
   Map<String, Object> toJson() => {
         'kind': kind,
         if (source != null) 'source': source!,
+        if (startStationId != null) 'start_station_id': startStationId!,
+        if (endStationId != null) 'end_station_id': endStationId!,
+        if (startFacilityId != null) 'start_facility_id': startFacilityId!,
+        if (endFacilityId != null) 'end_facility_id': endFacilityId!,
         'points': points
             .map((point) => <double>[point.latitude, point.longitude])
             .toList(),
