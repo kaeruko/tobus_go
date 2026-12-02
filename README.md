@@ -7,6 +7,7 @@ FlutterアプリとFastAPIバックエンドで構成された経路検索アプ
 ## よく使う手順
 
 - [東京版をローカルで起動する](#東京版をローカルで起動する)
+- [OSM自動駅入口のAndroidローカル検証（18082）](#osm自動駅入口のandroidローカル検証18082)
 - [GitHubとローカルの状態確認](#githubとローカルの状態確認)
 - [Androidの言語切り替え](#androidエミュレーターの日本語英語切り替え)
 - [Androidの時刻設定](#androidエミュレーターの時刻タイムゾーン)
@@ -79,6 +80,30 @@ AndroidエミュレータからホストPC上のAPIへ接続するため、`127.
 
 Flutter側ではnative flavorと`APP_CITY`の不一致をエラーにするため、東京版では両方を`tokyo`に合わせてください。
 
+### OSM自動駅入口のAndroidローカル検証（18082）
+
+通常の8001 APIとは別の、OSM自動駅入口の試験専用APIを使う。ホストPCの `127.0.0.1:18082` で試験APIが起動済みであることを前提とする。試験内容・APIの準備は [OSM残り駅geometry試験](docs/osm-remaining-station-geometry-trial-2026-12-01.md) を参照する。
+
+エミュレーターは `emulator-5554` を指定し、日本語・Asia/Tokyo（JST）に設定する（下記の言語・時刻設定を参照）。別IDの場合は明示的に置き換える。
+
+```powershell
+cd C:\Users\mail\work\tobus_go
+
+Invoke-RestMethod http://127.0.0.1:18082/health -ErrorAction Stop
+```
+
+試験APIがreadyであることを確認してから、以下を実行する。
+
+```powershell
+adb -s emulator-5554 reverse tcp:18082 tcp:18082
+if ($LASTEXITCODE -ne 0) { throw "adb reverse failed" }
+
+flutter run -d emulator-5554 --debug --flavor tokyo --dart-define=APP_CITY=tokyo --dart-define=API_BASE=http://127.0.0.1:18082 --dart-define=OSM_AUTO_STATION_ENTRANCES=true
+if ($LASTEXITCODE -ne 0) { throw "flutter run failed" }
+```
+
+この構成では adb reverse により端末の18082をホストPCの18082へ接続する。通常の `10.0.2.2:8001` とは別の明示的な試験構成であり、失敗時に別APIへ切り替えない。自動駅入口フラグはこのローカル検証用で、本番ビルドには流用しない。
+
 ### Androidエミュレーター全体が黒い場合
 
 Androidのホーム画面まで黒い場合は、エミュレーターの描画設定を確認してください。
@@ -146,12 +171,36 @@ Android Studioの設定ではなく、起動したエミュレーター内のAnd
 
 ```powershell
 adb devices
-adb shell am start -a android.settings.LOCALE_SETTINGS
+if ($LASTEXITCODE -ne 0) { throw "adb devices failed" }
+adb -s emulator-5554 shell am start -a android.settings.LOCALE_SETTINGS
+if ($LASTEXITCODE -ne 0) { throw "open language settings failed" }
 ```
 
 System languages（Androidの版によって表示名が異なる）で English (United States) または日本語を追加して最優先にする。
 複数端末が接続されている場合は adb -s <serial> で対象を明示する。
 adb がPATHにない場合は Android SDK の platform-tools\adb.exe をフルパスで指定する。
+
+#### ADBで日本語（ja-JP）に直接変更する
+
+root可能な開発用エミュレーターに限り、以下でシステム言語を日本語へ変更できる。Google Play搭載などroot不可のイメージでは実行せず、上記の言語設定画面で日本語を選択する。Flutterの実行中は先に終了する。
+
+```powershell
+adb -s emulator-5554 root
+if ($LASTEXITCODE -ne 0) { throw "adb root failed" }
+adb -s emulator-5554 wait-for-device
+if ($LASTEXITCODE -ne 0) { throw "wait-for-device failed" }
+$uid = adb -s emulator-5554 shell id -u
+if ($LASTEXITCODE -ne 0) { throw "get device uid failed" }
+if (($uid | Out-String).Trim() -cne '0') { throw "Root required: uid=$uid" }
+
+adb -s emulator-5554 shell 'setprop persist.sys.locale ja-JP && stop && sleep 5 && start'
+if ($LASTEXITCODE -ne 0) { throw "set Japanese locale failed" }
+$locale = adb -s emulator-5554 shell getprop persist.sys.locale
+if ($LASTEXITCODE -ne 0) { throw "get locale failed" }
+if (($locale | Out-String).Trim() -cne 'ja-JP') { throw "Unexpected device locale: $locale" }
+```
+
+Androidのホーム画面が再表示され、日本語になったことを確認してからFlutterを起動する。英語に戻す場合は上記の `ja-JP` を `en-US` に明示的に置き換える。参考：[Android公式・adbによるロケール変更](https://developer.android.com/guide/topics/resources/localization#changing-the-emulator-locale-from-the-adb-shell)。
 
 ### Androidエミュレーターの時刻・タイムゾーン
 
