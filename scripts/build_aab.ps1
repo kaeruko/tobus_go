@@ -144,6 +144,7 @@ try {
         --flavor $City `
         --dart-define="APP_CITY=$City" `
         --dart-define="TOEIGO_PRODUCTION_ADS=$productionAds" `
+        --dart-define=OSM_AUTO_STATION_ENTRANCES=true `
         --build-name $appVersion `
         --build-number $nextBuildNumber
     Assert-LastExitCode 'flutter build appbundle'

@@ -496,6 +496,7 @@ jobs:
             --flavor tokyo \
             --dart-define="APP_CITY=$APP_CITY" \
             --dart-define=TOEIGO_PRODUCTION_ADS=true \
+            --dart-define=OSM_AUTO_STATION_ENTRANCES=true \
             --build-name "$BUILD_NAME" \
             --build-number "$BUILD_NUMBER" \
             --config-only \
