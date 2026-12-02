@@ -27,3 +27,5 @@ STEP 62のユーザー提示ログ: endpoint unittest 19/19、Flutter 37/37成�
 STEP 63のユーザー提示ログでFlutter API client 18/18成功。Python追加テストの出力は未受領、最新CI確認時は実行中。次は現在の暫定本番imageと同一のローカルimageを基礎に、表示・駅ID投影関連6ファイルと固定426施設版・245対応表を載せる。旧ネットワークは保持し、toei_engine.pyは更新しない（30分試験を含めない）。公開準備はOSMネットワークとODbL notice、manifest、SHA一覧のみ。ODPT由来の監査/対応表・交通入力・資格情報を公開成果物に含めない。対応表の配布条件は別途確認する。ローカルimage内のSHA・loaderを確認し、HTTP・メモリ・互換性検証のためのimage IDを保存する。AWSの読み取り確認のみ、ECR push・Release公開・Lambda更新なし。実行未確認。
 
 STEP 64の提示ログで固定本番候補image sha256:424708d3fa4f2e61b811981a7950f55f796637b98c0d8ef5b39e5f288c63724a の生成、内部SHA、loader、公開用成果物準備がPASS。次は暫定本番imageと固定候補を順番に起動し、旧版20検索・12通常徒歩、新版20検索・78徒歩、両カタログ、8並列32混合リクエスト、同居メモリを確認する。新検索の比較対象は30分試験を無効にした保存before応答。新規試験用baselineのみ成功後停止し削除はしない。候補は18083に保持。既存試験コンテナは変更しない。実行未確認。AWS反映・公開未実施。
+
+STEP 65: 固定候補のユーザー提示ログで40検索・90徒歩・32並列完全一致、旧catalog 0、新426、駅端点106、memory.peak 1867096064/3154116608 bytes。CI 46905659687成功、後続5ed9419はpubspec version名のみ。STEP 66: 公開Release作成、API上の4添付SHA確認済み。次は匿名HTTPで4ファイル実バイト照合後、固定imageのECR manifest同一性を検証、RevisionId条件付きでLambda codeのみ更新する。旧8検索・新版8検索の投影、旧3徒歩・新12徒歩・新旧catalog・設定不変を本番で比較。失敗時は停止し、deployment-plan.jsonを確認して明示的に復旧する。AWS反映は未実行。
