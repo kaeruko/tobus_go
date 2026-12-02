@@ -14,6 +14,23 @@ void main() {
     configureApiBase(Uri.parse('https://api.example.test'));
   });
 
+  test('advertises the fixed walk renderer only on Tokyo route POST', () async {
+    final original = ApiClient.httpClient;
+    addTearDown(() => ApiClient.httpClient = original);
+    final paths = <String>[];
+    ApiClient.httpClient = MockClient((request) async {
+      paths.add(request.url.path);
+      expect(
+        request.headers['X-ToeiGo-Walk-Display'],
+        request.url.path == '/route' ? 'nonblocking-v1' : isNull,
+      );
+      return http.Response('{}', 200);
+    });
+    await ApiClient.post('/route', body: {'fixture': true});
+    await ApiClient.post('/other', body: {'fixture': true});
+    expect(paths, ['/route', '/other']);
+  });
+
   group('ApiClient.warmUp', () {
     late http.Client originalClient;
 

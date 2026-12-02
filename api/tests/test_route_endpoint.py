@@ -75,6 +75,35 @@ class SharedRouteEndpointTest(unittest.TestCase):
         _temporarily_hide_transit_walk_geometry(payload)
         self.assertEqual(payload, expected)
 
+    def test_temporary_walk_map_capability_is_exact_and_preserves_other_fields(self):
+        walk = {"kind": "walk", "points": [[35, 139], [35.001, 139]]}
+        bus = {"kind": "bus", "points": [[35.001, 139], [35.002, 139]]}
+        original = {"candidates": [
+            {"route_geometry": [walk, bus], "steps": [{"kind": "walk"}],
+             "points": [[35, 139], [35.002, 139]], "total_time": 20,
+             "walking_distance_meters": 123, "fare": {"amount": 210}},
+            {"route_geometry": [walk], "total_time": 5},
+        ], "meta": {}}
+        for flag, city, capability, hidden in (
+            ("1", "tokyo", None, True),
+            ("1", "tokyo", "unknown", True),
+            ("1", "tokyo", "nonblocking-v1", False),
+            ("0", "tokyo", None, False),
+            ("1", "sendai", None, False),
+        ):
+            with self.subTest(flag=flag, city=city, capability=capability):
+                expected = deepcopy(original)
+                if hidden:
+                    expected["candidates"][0]["route_geometry"] = [bus]
+                with patch.dict("os.environ", {"TOKYO_TEMP_HIDE_WALK_MAP_GEOMETRY": flag}):
+                    client = _client(_RecordingEngine(), city_key=city)
+                    headers = {} if capability is None else {"X-ToeiGo-Walk-Display": capability}
+                    with patch("app.route_endpoint.serialize_route_result",
+                               return_value=deepcopy(original)):
+                        response = client.post("/route", json=_payload(), headers=headers)
+                self.assertEqual(response.status_code, 200, response.text)
+                self.assertEqual(response.json(), expected)
+
     def test_temporary_walk_map_flag_invalid_fails_at_registration(self):
         with patch.dict("os.environ", {"TOKYO_TEMP_HIDE_WALK_MAP_GEOMETRY": "true"}):
             with self.assertRaisesRegex(ValueError, "must be 0 or 1"):

@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from fastapi import HTTPException
+from fastapi import Header, HTTPException
 from pydantic import BaseModel, StrictStr, StrictBool
 
 from fare_policy import decorate_route_result_with_fare
@@ -145,7 +145,10 @@ def register_route_endpoint(
     if temporary_walk_setting not in ("0", "1"):
         raise ValueError("TOKYO_TEMP_HIDE_WALK_MAP_GEOMETRY must be 0 or 1")
 
-    async def route_start(request: ApiRouteRequest):
+    async def route_start(
+        request: ApiRouteRequest,
+        walk_display_capability: str | None = Header(default=None, alias="X-ToeiGo-Walk-Display"),
+    ):
         if getattr(app.state, "loading_status", "starting") != "ready":
             raise HTTPException(503, warmup_message)
 
@@ -198,7 +201,10 @@ def register_route_endpoint(
                     )
                 except ValueError as error:
                     raise RouteContractError(f"Scoped route fare context is invalid: {error}") from error
-            if city_key == "tokyo" and temporary_walk_setting == "1":
+            # Old clients continue to receive the incident-safe projection.
+            # Only the exact capability of the fixed renderer opts into walk lines.
+            if (city_key == "tokyo" and temporary_walk_setting == "1"
+                    and walk_display_capability != "nonblocking-v1"):
                 _temporarily_hide_transit_walk_geometry(payload)
             return payload
         except (

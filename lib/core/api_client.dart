@@ -177,6 +177,11 @@ class ApiClient {
 
     String? bodyString;
     final headers = _baseHeaders();
+    // This renderer omits failed walking lines without blocking the map.
+    // Older app builds do not send this capability.
+    if (path == '/route' && configuredCityKey == 'tokyo') {
+      headers['X-ToeiGo-Walk-Display'] = 'nonblocking-v1';
+    }
 
     if (body != null) {
       headers['Content-Type'] = 'application/json';
