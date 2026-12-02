@@ -526,8 +526,8 @@ class RouteStepTile extends StatelessWidget {
     final subTitle = _localizedSubTitle(locale, l10n);
 
     final content = Container(
-      margin: const EdgeInsets.only(bottom: 16),
-      padding: const EdgeInsets.all(12),
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
         color: CupertinoColors.systemBackground.resolveFrom(context),
         borderRadius: BorderRadius.circular(12),
@@ -552,25 +552,28 @@ class RouteStepTile extends StatelessWidget {
                   children: [
                     Text(
                       displayTitle,
-                      style: const TextStyle(
-                        fontSize: 16,
+                      style: TextStyle(
+                        fontSize: segment.isRide ? 17 : 16,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
                     Text(
                       routeStepTimeLabel(segment, l10n),
                       style: const TextStyle(
-                        fontSize: 13,
+                        fontSize: 22,
                         color: CupertinoColors.activeBlue,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.bold,
                       ),
                     ),
                     if (subTitle != null) ...[
                       const SizedBox(height: 4),
                       Text(
                         subTitle,
-                        style: const TextStyle(
-                          color: CupertinoColors.inactiveGray,
+                        style: TextStyle(
+                          fontSize: 16,
+                          color: CupertinoColors.label
+                              .resolveFrom(context)
+                              .withValues(alpha: 0.8),
                         ),
                       ),
                     ],
