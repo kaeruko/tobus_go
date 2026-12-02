@@ -13,7 +13,7 @@ from pathlib import Path
 from route_engine import RouteContractError
 
 
-# Local candidate only; never bundle the unapproved mapping with the image.
+# Immutable trial evidence. Production selection requires explicit release mode.
 _IDENTITY_CANDIDATES = {
     "45daab9e8f77bed7e2ba1731dc47a00a003b98a146a387b4e9c1397882e17d14": 206,
     "be37026a56e4c187c437e54b20b8b5b52451f9646e3f301758f0699d76853752": 241,
@@ -51,6 +51,17 @@ def _load_station_identity_candidate(path):
 
 
 _IDENTITY_PATH = os.environ.get("OSM_STATION_IDENTITY_CANDIDATE")
+_RELEASE_PATH = os.environ.get("OSM_STATION_IDENTITY_RELEASE")
+if _RELEASE_PATH is not None:
+    if (_IDENTITY_PATH is not None
+            or os.environ.get("TOKYO_TEMP_HIDE_WALK_MAP_GEOMETRY") != "1"
+            or not os.environ.get("OSM_DISPLAY_LEGACY_NETWORK_PATH")
+            or os.environ.get("OSM_DISPLAY_LEGACY_NETWORK_SHA256") !=
+               "747819f74d8742201fb3b3e34ed6f53b5deac547b98baaf618e47d647ba3780d"
+            or hashlib.sha256(Path(_RELEASE_PATH).read_bytes()).hexdigest() !=
+               "917bf3d93c453f1d5d7c5ae072ffb1dc801c91628c13c658c3bd1dcb4c67c384"):
+        raise ValueError("Invalid explicit station identity release configuration")
+    _IDENTITY_PATH = _RELEASE_PATH
 _STATION_MAP = (_load_station_identity_candidate(_IDENTITY_PATH)
                 if _IDENTITY_PATH is not None else None)
 

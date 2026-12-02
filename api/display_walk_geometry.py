@@ -229,6 +229,7 @@ class DisplayWalkGeometry:
         return self.facilities.anchors(row), row['id']
 
 
-@lru_cache(maxsize=1)
+# Two explicit protocol versions may coexist; never load an alternate on error.
+@lru_cache(maxsize=2)
 def configured_service(path, sha256):
     return DisplayWalkGeometry(load_network(path, sha256))

@@ -129,6 +129,12 @@ def _temporarily_hide_transit_walk_geometry(payload: dict[str, Any]) -> None:
             candidate["route_geometry"] = [
                 segment for segment in geometry if segment["kind"] != "walk"
             ]
+        # The legacy protocol predates exact station identity metadata.
+        # Retain walking-only geometry, but do not expose new facility IDs.
+        for segment in candidate["route_geometry"]:
+            for side in ("start", "end"):
+                segment.pop(f"{side}_station_id", None)
+                segment.pop(f"{side}_facility_id", None)
 
 
 def register_route_endpoint(

@@ -4,18 +4,30 @@ import os
 import struct
 import zlib
 
-from fastapi import Query
+from fastapi import Header, Query
 from fastapi.responses import JSONResponse
 
 from display_walk_geometry import configured_service
 from tokyo_osm_walk import CREDIT, CREDIT_URL
 
 
+def _network_configuration(capability):
+    legacy_path = os.getenv('OSM_DISPLAY_LEGACY_NETWORK_PATH')
+    legacy_digest = os.getenv('OSM_DISPLAY_LEGACY_NETWORK_SHA256')
+    if (legacy_path is None) != (legacy_digest is None) or (
+            legacy_path is not None and (not legacy_path or not legacy_digest)):
+        raise ValueError('Incomplete legacy display network configuration')
+    if legacy_path is not None and capability != 'nonblocking-v1':
+        return legacy_path, legacy_digest
+    return os.getenv('OSM_DISPLAY_NETWORK_PATH'), os.getenv('OSM_DISPLAY_NETWORK_SHA256')
+
+
 def register_display_walk_routes(app):
     @app.get('/display/walk-facilities')
-    def display_walk_facilities():
-        path = os.getenv('OSM_DISPLAY_NETWORK_PATH')
-        digest = os.getenv('OSM_DISPLAY_NETWORK_SHA256')
+    def display_walk_facilities(
+        capability: str | None = Header(default=None, alias='X-ToeiGo-Walk-Display'),
+    ):
+        path, digest = _network_configuration(capability)
         if not path or not digest:
             return JSONResponse(status_code=503, content={'status': 'unavailable'})
         try:
@@ -35,9 +47,9 @@ def register_display_walk_routes(app):
         end_lon: float = Query(ge=-180, le=180),
         start_facility_id: str | None = Query(default=None, max_length=100),
         end_facility_id: str | None = Query(default=None, max_length=100),
+        capability: str | None = Header(default=None, alias='X-ToeiGo-Walk-Display'),
     ):
-        path = os.getenv('OSM_DISPLAY_NETWORK_PATH')
-        digest = os.getenv('OSM_DISPLAY_NETWORK_SHA256')
+        path, digest = _network_configuration(capability)
         if not path or not digest:
             return JSONResponse(status_code=503, content={'status': 'unavailable'})
         try:

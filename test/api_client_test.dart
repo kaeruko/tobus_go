@@ -31,6 +31,24 @@ void main() {
     expect(paths, ['/route', '/other']);
   });
 
+  test('advertises display capability only on Tokyo display GET', () async {
+    final original = ApiClient.httpClient;
+    addTearDown(() => ApiClient.httpClient = original);
+    final paths = <String>[];
+    ApiClient.httpClient = MockClient((request) async {
+      paths.add(request.url.path);
+      expect(
+        request.headers['X-ToeiGo-Walk-Display'],
+        request.url.path.startsWith('/display/') ? 'nonblocking-v1' : isNull,
+      );
+      return http.Response('{}', 200);
+    });
+    await ApiClient.get('/display/walk-geometry');
+    await ApiClient.get('/display/walk-facilities');
+    await ApiClient.get('/other');
+    expect(paths, ['/display/walk-geometry', '/display/walk-facilities', '/other']);
+  });
+
   group('ApiClient.warmUp', () {
     late http.Client originalClient;
 

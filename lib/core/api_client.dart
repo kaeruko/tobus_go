@@ -149,7 +149,13 @@ class ApiClient {
 
     try {
       UsageAnalytics.trackApiRequest('GET', path);
-      final request = _httpClient.get(uri, headers: _baseHeaders());
+      final headers = _baseHeaders();
+      if (configuredCityKey == 'tokyo' &&
+          (path == '/display/walk-geometry' ||
+              path == '/display/walk-facilities')) {
+        headers['X-ToeiGo-Walk-Display'] = 'nonblocking-v1';
+      }
+      final request = _httpClient.get(uri, headers: headers);
       final r = timeout == null ? await request : await request.timeout(timeout);
       _log('GET $uri -> ${r.statusCode}');
 

@@ -104,6 +104,17 @@ class SharedRouteEndpointTest(unittest.TestCase):
                 self.assertEqual(response.status_code, 200, response.text)
                 self.assertEqual(response.json(), expected)
 
+    def test_old_walk_only_protocol_retains_points_without_new_identity(self):
+        payload = {"candidates": [{"route_geometry": [{
+            "kind": "walk", "points": [[35, 139], [35.001, 139]],
+            "end_station_id": "odpt.Station:fixture",
+            "end_facility_id": "osm-relation-99",
+        }]}]}
+        _temporarily_hide_transit_walk_geometry(payload)
+        self.assertEqual(payload, {"candidates": [{"route_geometry": [{
+            "kind": "walk", "points": [[35, 139], [35.001, 139]],
+        }]}]})
+
     def test_temporary_walk_map_flag_invalid_fails_at_registration(self):
         with patch.dict("os.environ", {"TOKYO_TEMP_HIDE_WALK_MAP_GEOMETRY": "true"}):
             with self.assertRaisesRegex(ValueError, "must be 0 or 1"):
