@@ -84,7 +84,7 @@ Flutter側ではnative flavorと`APP_CITY`の不一致をエラーにするた�
 
 通常の8001 APIとは別の、OSM自動駅入口の試験専用APIを使う。ホストPCの `127.0.0.1:18082` で試験APIが起動済みであることを前提とする。試験内容・APIの準備は [OSM残り駅geometry試験](docs/osm-remaining-station-geometry-trial-2026-12-01.md) を参照する。
 
-エミュレーターは `emulator-5554` を指定し、日本語・Asia/Tokyo（JST）に設定する（下記の言語・時刻設定を参照）。別IDの場合は明示的に置き換える。
+エミュレーターは `emulator-5554` を指定し、日本語・Asia/Tokyo（JST）に設定する（下記の言語・時刻設定を参照）。現在使用中の端末はroot不可のため、日本語化は `adb -s emulator-5554 shell am start -a android.settings.LOCALE_SETTINGS` で設定画面を開いて行う。別IDの場合は明示的に置き換える。
 
 ```powershell
 cd C:\Users\mail\work\tobus_go
@@ -169,6 +169,8 @@ gh run list --repo kaeruko/tobus_go --branch main --limit 5
 日本語版と英語版は別アプリではない。Android端末の言語設定で切り替える。
 Android Studioの設定ではなく、起動したエミュレーター内のAndroid設定を開く。
 
+**現在使用中の emulator-5554 は production build で root 不可（2026-12-02の実行ログで確認済み）。日本語化には以下の設定画面を使い、adb root / setprop persist.sys.locale は実行しない。**
+
 ```powershell
 adb devices
 if ($LASTEXITCODE -ne 0) { throw "adb devices failed" }
@@ -176,11 +178,11 @@ adb -s emulator-5554 shell am start -a android.settings.LOCALE_SETTINGS
 if ($LASTEXITCODE -ne 0) { throw "open language settings failed" }
 ```
 
-System languages（Androidの版によって表示名が異なる）で English (United States) または日本語を追加して最優先にする。
+日本語にする場合は System languages（Androidの版によって表示名が異なる）で Add a language → 日本語（日本）を選び、言語一覧の一番上に移動する。英語に戻す場合は English (United States) を最優先にする。
 複数端末が接続されている場合は adb -s <serial> で対象を明示する。
 adb がPATHにない場合は Android SDK の platform-tools\adb.exe をフルパスで指定する。
 
-#### ADBで日本語（ja-JP）に直接変更する
+#### 参考：root可能な別のエミュレーターでのみADBで日本語（ja-JP）に直接変更する
 
 root可能な開発用エミュレーターに限り、以下でシステム言語を日本語へ変更できる。Google Play搭載などroot不可のイメージでは実行せず、上記の言語設定画面で日本語を選択する。Flutterの実行中は先に終了する。
 
