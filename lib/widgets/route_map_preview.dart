@@ -20,6 +20,7 @@ typedef _RouteMapSource = ({
 
 class RouteMapPreview extends StatefulWidget {
   final List<LatLng> points;
+  final Color routeColor;
   final List<RouteMapSegment>? routeGeometry;
   final LatLng? vehiclePosition;
   final bool showOpenButton;
@@ -38,6 +39,7 @@ class RouteMapPreview extends StatefulWidget {
   const RouteMapPreview({
     super.key,
     required this.points,
+    this.routeColor = CupertinoColors.activeBlue,
     this.routeGeometry,
     this.vehiclePosition,
     this.showOpenButton = true,
@@ -426,7 +428,7 @@ class _RouteMapPreviewState extends State<RouteMapPreview> {
               Polyline(
                 polylineId: const PolylineId('route'),
                 points: points,
-                color: CupertinoColors.activeBlue,
+                color: widget.routeColor,
                 width: 5,
               ),
             }
@@ -440,7 +442,7 @@ class _RouteMapPreviewState extends State<RouteMapPreview> {
         Polyline(
           polylineId: PolylineId('route_leg_$index'),
           points: geometry[index].points,
-          color: CupertinoColors.activeBlue,
+          color: widget.routeColor,
           width: geometry[index].kind == 'walk' ? 4 : 5,
           patterns: geometry[index].kind == 'walk'
               ? <PatternItem>[PatternItem.dash(12), PatternItem.gap(8)]
@@ -786,6 +788,7 @@ class _ExpandedRouteMapPage extends StatelessWidget {
                 builder: (context, snapshot, _) => RouteMapPreview(
                   key: const ValueKey('expanded-route-map'),
                   points: snapshot.preview.points,
+                  routeColor: snapshot.preview.routeColor,
                   routeGeometry: snapshot.preview.routeGeometry,
                   walkingDisplayController: snapshot.controller,
                   vehiclePosition: snapshot.preview.vehiclePosition,

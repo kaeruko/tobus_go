@@ -170,6 +170,8 @@ class _SegmentStopsPageState extends State<SegmentStopsPage> {
                 key: const ValueKey('segment-route-map'),
                 child: RouteMapPreview(
                   points: _mapPoints,
+                  routeColor: ToeiSubwayLineColors.forStep(widget.segment) ??
+                      CupertinoColors.activeBlue,
                   showOpenButton: false,
                   showUserLocation: true,
                 ),
@@ -385,8 +387,11 @@ class _StopRow extends StatelessWidget {
     final isAlightingStop =
         stop.isDestination || (!hasFullTripStops && isLast);
     final isEndpoint = isBoardingStop || isAlightingStop;
-    final lineColor = ToeiSubwayLineColors.forStep(segment) ??
+    final railwayColor = ToeiSubwayLineColors.forStep(segment);
+    final lineColor = railwayColor ??
         CupertinoColors.activeGreen.resolveFrom(context);
+    final iconColor = railwayColor ??
+        CupertinoColors.activeBlue.resolveFrom(context);
     final isOutsideRide = hasFullTripStops && !stop.isInRideRange;
     final railDestination = segment.stops.isEmpty ? null : segment.stops.last;
     final hasRailTimetable =
@@ -484,16 +489,16 @@ class _StopRow extends StatelessWidget {
                           width: 22,
                           height: 22,
                           decoration: BoxDecoration(
-                            color: CupertinoColors.activeBlue.resolveFrom(context).withValues(
-                              alpha: 0.12,
-                            ),
+                            color: iconColor.withValues(alpha: 0.12),
                             borderRadius: BorderRadius.circular(5),
                           ),
                           alignment: Alignment.center,
-                          child: const Icon(
-                            CupertinoIcons.bus,
+                          child: Icon(
+                            segment.kind == 'rail'
+                                ? CupertinoIcons.tram_fill
+                                : CupertinoIcons.bus,
                             size: 15,
-                            color: CupertinoColors.activeBlue,
+                            color: iconColor,
                           ),
                         ),
                         const SizedBox(width: 7),

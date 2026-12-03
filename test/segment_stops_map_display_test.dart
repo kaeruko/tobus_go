@@ -5,6 +5,7 @@ import 'package:google_maps_flutter_platform_interface/google_maps_flutter_platf
     as maps;
 import 'package:toeigo/l10n/app_localizations.dart';
 import 'package:toeigo/models/route_models.dart';
+import 'package:toeigo/models/toei_subway_line_colors.dart';
 import 'package:toeigo/pages/segment_stops_page.dart';
 
 class _Maps extends maps.GoogleMapsFlutterPlatform {
@@ -52,6 +53,10 @@ void main() {
       expect(map.polylines.single.color, CupertinoColors.activeBlue);
       expect(map.polylines.single.patterns, isEmpty);
       expect(
+        find.byIcon(kind == 'rail' ? CupertinoIcons.tram_fill : CupertinoIcons.bus),
+        findsNWidgets(2),
+      );
+      expect(
         map.polylines.single.points,
         segment.stops.map((p) => p.point).toList(),
       );
@@ -59,4 +64,73 @@ void main() {
       expect(find.text('© OpenStreetMap contributors'), findsNothing);
     });
   }
+
+  for (final entry in const {
+    'Asakusa': ToeiSubwayLineColors.asakusaRose,
+    'Mita': ToeiSubwayLineColors.mitaBlue,
+    'Shinjuku': ToeiSubwayLineColors.shinjukuGreen,
+    'Oedo': ToeiSubwayLineColors.oedoMagenta,
+  }.entries) {
+    testWidgets('GTFS ${entry.key} guide uses its line color throughout', (
+      tester,
+    ) async {
+      final segment = StepSeg(
+        stepId: 'gtfs-${entry.key}',
+        kind: 'rail',
+        title: 'rail',
+        routeId: '1',
+        operatorId: 'toei_subway',
+        stops: [
+          StopPoint(
+            name: 'First',
+            point: const LatLng(35.666, 139.758),
+            odptId: 'odpt.Station:Toei.${entry.key}.First',
+          ),
+          StopPoint(
+            name: 'Second',
+            point: const LatLng(35.667, 139.759),
+            odptId: 'odpt.Station:Toei.${entry.key}.Second',
+          ),
+        ],
+      );
+      await tester.pumpWidget(
+        CupertinoApp(
+          locale: const Locale('ja'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: SegmentStopsPage(segment: segment),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<GoogleMap>(find.byType(GoogleMap)).polylines.single.color,
+        entry.value,
+      );
+      final circles = tester.widgetList<Container>(find.byType(Container))
+          .where((container) {
+            final decoration = container.decoration;
+            return decoration is BoxDecoration &&
+                decoration.shape == BoxShape.circle &&
+                decoration.color == entry.value;
+          });
+      expect(circles, hasLength(2));
+      expect(
+        tester.widgetList<ColoredBox>(find.byType(ColoredBox))
+            .where((box) => box.color == entry.value),
+        hasLength(2),
+      );
+      final icons = tester.widgetList<Icon>(find.byIcon(CupertinoIcons.tram_fill));
+      expect(icons, hasLength(2));
+      expect(icons.every((icon) => icon.color == entry.value), isTrue);
+      expect(find.byIcon(CupertinoIcons.bus), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('route-map-expand')));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<GoogleMap>(find.byType(GoogleMap)).polylines.single.color,
+        entry.value,
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
+
 }

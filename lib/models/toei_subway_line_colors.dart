@@ -6,6 +6,7 @@ import 'transport_scope.dart';
 /// App-specific railway colors, not a claim of exact official color values.
 ///
 /// Unknown identities are not guessed from a stop name or an arbitrary title.
+/// GTFS route IDs are opaque; the API preserves each ODPT station identity.
 abstract final class ToeiSubwayLineColors {
   static const asakusaRose = Color(0xFFE8524E);
   static const mitaBlue = Color(0xFF0079C2);
@@ -32,6 +33,27 @@ abstract final class ToeiSubwayLineColors {
 
     final routeId = step.routeId?.trim();
     if (routeId == null || routeId.isEmpty) return null;
-    return _byRailwayId[routeId];
+    if (routeId.startsWith('odpt.Railway:')) {
+      return _byRailwayId[routeId];
+    }
+
+    // For GTFS routes, use the railway component of the source station IDs,
+    // not the GTFS route/stop numbers or localized names.
+    String? railwayId;
+    for (final stop in step.stops) {
+      final match = RegExp(
+        r'^odpt\.Station:Toei\.([A-Za-z0-9]+)\.[A-Za-z0-9_.-]+$',
+      ).firstMatch(stop.odptId ?? '');
+      if (match == null) return null;
+      final current = 'odpt.Railway:Toei.${match.group(1)}';
+      if (railwayId != null && railwayId != current) {
+        throw StateError(
+          'Conflicting Toei railway identities: stepId=${step.stepId}, '
+          'routeId=$routeId, railwayId=$railwayId, station=${stop.odptId}',
+        );
+      }
+      railwayId = current;
+    }
+    return _byRailwayId[railwayId];
   }
 }
