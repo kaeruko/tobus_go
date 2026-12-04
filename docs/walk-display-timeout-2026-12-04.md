@@ -66,6 +66,24 @@ Flutterは `unavailable` に変換する際に元の例外オブジェクトとS
 - Flutter関連59件成功、live test 1件は既定でskip。Flutter active全837件成功、同じlive test 1件skip。例外・元stack・API詳細・キャッシュ・getThrough・controller、経路非捏造を検証。
 - CI相当の `flutter analyze --no-fatal-infos --no-fatal-warnings` はexit 0、既存info/warning計102件。変更した徒歩ファイルには指摘なし。既存flutter runが保持するWindowsバッチロックを避け、同じ3.47.9のflutter_tools.snapshotをDartで直接実行した。既存アプリを停止しなかった。
 - Tokyo debug APKを `APP_CITY=tokyo`、`OSM_AUTO_STATION_ENTRANCES=true` でビルド成功。インストールや配布は行っていない。ビルドログとAPKの保存場所・SHA-256を原本ディレクトリへ保全する。
-- GitHub CI起動のためのmainへのコミット・pushは、初回には自動承認審査で明示承認不足として拒否され未実行だった。その後、利用者がmainへのコミット・pushとGitHub CI実行を承認した。再開時に既存差分を保全し、前回検証済みソースとの一致を確認した。自動デプロイ変数falseを直前に再確認して実行する。CI結果は原本ディレクトリへ保存し、本報告へ追記する。AWS変更・ストア配布は今回の承認に含まない。
+- GitHub CI起動のためのmainへのコミット・pushは、初回には自動承認審査で明示承認不足として拒否され未実行だった。その後、利用者がmainへのコミット・pushとGitHub CI実行を承認した。再開時に既存差分を保全し、前回検証済みソースとの一致を確認した。自動デプロイ変数falseを直前に再確認し、修正コミット `381ebad411505d2efae06f47fb99d3fb17e1f1fa` をmainへpushした。AWS変更・ストア配布は今回の承認に含まない。
+
+## GitHub CI結果
+
+[CI run 47334029375](https://github.com/kaeruko/tobus_go/actions/runs/47334029375) は上記修正コミットで全8ジョブ成功。
+
+- Repository safety checks
+- Python API tests（953件成功）
+- Shared SearchCore v2（Python 3.11 / 3.12の2ジョブ）
+- Windows shared-network probe
+- Flutter analyze and Tokyo Android（analyze、全体テスト、debug APKビルド）
+- Tokyo Windows release AAB（ビルド、広告ID権限・AdMob設定、pending plugin除外）
+- Tokyo iOS build and isolation（simulatorビルド、識別子・プライバシー・ATS・Firebase設定）
+
+WindowsビルドにはKotlin daemon/incremental cacheの例外出力が残るが、ビルドステップはexit 0、AAB生成と後続の検証も成功した。この調査ではビルド設定の変更やジョブ再実行を行っていない。ログを捨てず別件の調査材料として保全した。
+
+[Tokyo API deploy run 47336666200](https://github.com/kaeruko/tobus_go/actions/runs/47336666200) およびdeployジョブはともに **skipped**。本番Lambdaのイメージ・更新日時・メモリ・タイムアウトを開始時記録と読取照合し、変更がないことを確認した。
+
+原本は `.automation/walk-timeout-2026-12-04/ci-resume-20261204/`。再開時差分、ソース一致検証、コミット、自動デプロイ無効確認、CI全ジョブ結果、Python/Flutter/Android/iOS/Windows AABログ、deployスキップ記録、Lambda設定照合を保存した。以前の216成果物もSHA-256で不変を確認した。CI結果の後続コミットはこの報告の追記のみで、コードに変更がないため `[skip ci]` を指定する。
 
 AWSへの反映後の実測、iOS/Androidで修正済みアプリとAPIを組み合わせた実機確認、ストア配布は未実施。実機での解消や本番性能を完了扱いにしない。本番環境の変更・ストア配布はこの結果の報告後、別途承認を受けて行う。
