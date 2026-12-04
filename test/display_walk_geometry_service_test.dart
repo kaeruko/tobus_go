@@ -34,7 +34,9 @@ void main() {
       'id': 'osm-station-partition-123-456-789',
       'name': 'Station A',
       'request_radius_m': 500,
-      'entrance_points': [[35.0, 139.0]],
+      'entrance_points': [
+        [35.0, 139.0],
+      ],
     };
     expect(DisplayWalkFacility.fromJson(row).id, row['id']);
     for (final invalid in [
@@ -64,6 +66,50 @@ void main() {
 
   setUp(() {
     configureApiBase(Uri.parse('http://127.0.0.1:8768'));
+  });
+
+  test(
+    'transport exception and original stack survive getThrough and cache',
+    () async {
+      final error = TimeoutException('fixed diagnostic timeout');
+      final stack = StackTrace.fromString('original walking transport stack');
+      ApiClient.httpClient = MockClient(
+        (request) => Future<http.Response>.error(error, stack),
+      );
+      final service = DisplayWalkGeometryService();
+      final line = await service.getThrough([a, b]);
+      expect(line.status, 'unavailable');
+      expect(line.points, isNull);
+      expect(line.error, same(error));
+      expect(
+        line.stackTrace.toString(),
+        contains('original walking transport stack'),
+      );
+      expect(await service.get(a, b), same(line));
+    },
+  );
+
+  test('HTTP error details survive unavailable conversion', () async {
+    ApiClient.httpClient = MockClient(
+      (request) async => http.Response(
+        jsonEncode({
+          'detail': {
+            'code': 'walk_failed',
+            'message': 'fixture',
+            'diagnostic': {'request_id': 'fixture-id'},
+          },
+        }),
+        500,
+      ),
+    );
+    final line = await DisplayWalkGeometryService().get(a, b);
+    expect(line.error, isA<ApiException>());
+    final error = line.error! as ApiException;
+    expect(error.statusCode, 500);
+    expect(error.code, 'walk_failed');
+    expect(error.diagnostic, {'request_id': 'fixture-id'});
+    expect(line.stackTrace, isNotNull);
+    expect(line.points, isNull);
   });
 
   test('same directed endpoints share inflight and cached results', () async {
@@ -141,7 +187,9 @@ void main() {
     final body = {
       'status': 'same_ground_node',
       'source': 'openstreetmap',
-      'points': [[35, 139]],
+      'points': [
+        [35, 139],
+      ],
       'endpoint_access': [
         {'kind': 'ground_projection'},
         {

@@ -29,6 +29,36 @@ class PendingWalkService extends DisplayWalkGeometryService {
 }
 
 void main() {
+  testWidgets(
+    'unexpected service failure retains exception and stack without a line',
+    (tester) async {
+      final service = PendingWalkService();
+      final controller = RouteWalkDisplayController(
+        service: service,
+        geometry: [
+          RouteMapSegment(
+            kind: 'walk',
+            points: const [LatLng(35, 139), LatLng(35.001, 139.001)],
+          ),
+        ],
+      );
+      await tester.pump();
+      final error = StateError('walking fixture failure');
+      final stack = StackTrace.fromString('original controller walking stack');
+      service.requests.single.result.completeError(error, stack);
+      await tester.pumpAndSettle();
+      final line = controller.lines[0]!;
+      expect(line.status, 'unavailable');
+      expect(line.points, isNull);
+      expect(line.error, same(error));
+      expect(
+        line.stackTrace.toString(),
+        contains('original controller walking stack'),
+      );
+      controller.dispose();
+    },
+  );
+
   testWidgets('route and station generations reject old asynchronous responses', (
     tester,
   ) async {

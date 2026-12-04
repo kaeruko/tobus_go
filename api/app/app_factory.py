@@ -119,3 +119,21 @@ def create_app(mode: str) -> FastAPI:
         register(app)
     register_fare_routes(app)
     return app
+
+
+def create_display_app() -> FastAPI:
+    """Display geometry needs only the pinned OSM artifact, never transit startup.
+
+    Keep the same city and CORS contract as the main application. The Lambda
+    entry point selects this lifespan before Mangum starts an invocation.
+    """
+    city = _configured_backend_city()
+    from .display_walk_routes import register_display_walk_routes
+
+    app = FastAPI(title="Toei Display API")
+    app.state.city_key = city
+    app.add_middleware(CORSMiddleware, allow_origins=["*"],
+                       allow_methods=["*"], allow_headers=["*"])
+    install_city_isolation(app, city)
+    register_display_walk_routes(app)
+    return app

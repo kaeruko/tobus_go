@@ -82,15 +82,21 @@ class RouteWalkDisplayController extends ChangeNotifier {
     _lines.clear();
     final geometry = _geometry;
     // Recompute exact server identities from the current geometry.
-    final resolvedSelections = Map<int, DisplayWalkFacilitySelection>.of(_selections);
+    final resolvedSelections = Map<int, DisplayWalkFacilitySelection>.of(
+      _selections,
+    );
     if (geometry != null) {
       for (var i = 0; i < geometry.length; i++) {
         final segment = geometry[i];
         if (segment.startStationId != null || segment.endStationId != null) {
-          if (segment.startFacilityId == null && segment.endFacilityId == null) {
+          if (segment.startFacilityId == null &&
+              segment.endFacilityId == null) {
             resolvedSelections.remove(i);
           } else {
-            resolvedSelections[i] = (startId: segment.startFacilityId, endId: segment.endFacilityId);
+            resolvedSelections[i] = (
+              startId: segment.startFacilityId,
+              endId: segment.endFacilityId,
+            );
           }
         }
       }
@@ -143,8 +149,12 @@ class RouteWalkDisplayController extends ChangeNotifier {
         startFacilityId: selection?.startId,
         endFacilityId: selection?.endId,
       );
-    } catch (_) {
-      line = const DisplayWalkLine('unavailable');
+    } catch (error, stackTrace) {
+      line = DisplayWalkLine.failed(
+        error,
+        stackTrace,
+        operation: 'RouteWalkDisplayController.getThrough',
+      );
     }
     if (_disposed || generation != _generation) return;
     _lines[index] = line;

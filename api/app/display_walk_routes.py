@@ -3,6 +3,7 @@ import logging
 import os
 import struct
 import zlib
+from time import perf_counter
 
 from fastapi import Header, Query
 from fastapi.responses import JSONResponse
@@ -10,6 +11,8 @@ from fastapi.responses import JSONResponse
 from display_walk_geometry import configured_service
 from tokyo_osm_walk import CREDIT, CREDIT_URL
 
+_logger = logging.getLogger(__name__)
+_logger.setLevel(logging.INFO)
 
 def _network_configuration(capability):
     legacy_path = os.getenv('OSM_DISPLAY_LEGACY_NETWORK_PATH')
@@ -36,7 +39,7 @@ def register_display_walk_routes(app):
                         attribution=CREDIT, license_url=CREDIT_URL,
                         groups=service.facilities.group_catalog())
         except (OSError, ValueError, KeyError, TypeError, struct.error, zlib.error):
-            logging.getLogger(__name__).exception('Display walking facilities unavailable')
+            _logger.exception('Display walking facilities unavailable')
             return JSONResponse(status_code=503, content={'status': 'unavailable'})
 
     @app.get('/display/walk-geometry')
@@ -53,14 +56,22 @@ def register_display_walk_routes(app):
         if not path or not digest:
             return JSONResponse(status_code=503, content={'status': 'unavailable'})
         try:
+            started = perf_counter()
             service = configured_service(path, digest)
+            loaded = perf_counter()
             if start_facility_id is not None or end_facility_id is not None:
                 if any(group_id is not None and group_id not in service.facilities.groups
                        for group_id in (start_facility_id, end_facility_id)):
                     return JSONResponse(status_code=422, content={'status': 'unreviewed_facility'})
-                return service.geometry((start_lat, start_lon), (end_lat, end_lon),
+                result = service.geometry((start_lat, start_lon), (end_lat, end_lon),
                     start_facility_id=start_facility_id, end_facility_id=end_facility_id)
-            return service.geometry((start_lat, start_lon), (end_lat, end_lon))
+            else:
+                result = service.geometry((start_lat, start_lon), (end_lat, end_lon))
+            _logger.info(
+                'Display walking geometry status=%s points=%s service_ms=%.3f geometry_ms=%.3f',
+                result['status'], len(result.get('points', [])),
+                (loaded - started) * 1000, (perf_counter() - loaded) * 1000)
+            return result
         except (OSError, ValueError, KeyError, TypeError, struct.error, zlib.error):
-            logging.getLogger(__name__).exception('Display walking geometry unavailable')
+            _logger.exception('Display walking geometry unavailable')
             return JSONResponse(status_code=503, content={'status': 'unavailable'})

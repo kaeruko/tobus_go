@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:developer' as developer;
 import 'dart:math' as math;
 
 import 'package:google_maps_flutter/google_maps_flutter.dart';
@@ -11,7 +12,30 @@ import '../models/route_map_segment.dart';
 class DisplayWalkLine {
   final String status;
   final List<LatLng>? points;
-  const DisplayWalkLine(this.status, [this.points]);
+  final Object? error;
+  final StackTrace? stackTrace;
+  const DisplayWalkLine(this.status, [this.points])
+    : error = null,
+      stackTrace = null;
+
+  const DisplayWalkLine._failure(this.error, this.stackTrace)
+    : status = 'unavailable',
+      points = null;
+
+  factory DisplayWalkLine.failed(
+    Object error,
+    StackTrace stackTrace, {
+    required String operation,
+  }) {
+    developer.log(
+      operation,
+      name: 'display_walk',
+      level: 1000,
+      error: error,
+      stackTrace: stackTrace,
+    );
+    return DisplayWalkLine._failure(error, stackTrace);
+  }
   bool get available => status == 'available' && points != null;
   bool get resolved =>
       available || (status == 'same_ground_node' && points?.length == 1);
@@ -105,7 +129,7 @@ class DisplayWalkGeometryService {
     ]);
     final joined = <LatLng>[];
     for (final leg in legs) {
-      if (!leg.resolved) return DisplayWalkLine(leg.status);
+      if (!leg.resolved) return leg;
       final line = leg.points!;
       // Do not invent a connector across different projections/map versions.
       if (joined.isNotEmpty && joined.last != line.first) {
@@ -177,7 +201,7 @@ class DisplayWalkGeometryService {
             if (startFacilityId != null) 'start_facility_id': startFacilityId,
             if (endFacilityId != null) 'end_facility_id': endFacilityId,
           },
-          // Allow the display-only request to survive a cold Lambda start.
+          // Product deadline; diagnostic probes configure their own timeout.
           timeout: const Duration(seconds: 10),
           expectedErrorStatuses: {422, 503},
         );
@@ -229,8 +253,10 @@ class DisplayWalkGeometryService {
             }
             final lat = (point[0] as num).toDouble();
             final lon = (point[1] as num).toDouble();
-            if (!lat.isFinite || !lon.isFinite ||
-                lat.abs() > 90 || lon.abs() > 180 ||
+            if (!lat.isFinite ||
+                !lon.isFinite ||
+                lat.abs() > 90 ||
+                lon.abs() > 180 ||
                 (lat == 0 && lon == 0)) {
               throw const FormatException('Invalid shared ground coordinate');
             }
@@ -257,8 +283,12 @@ class DisplayWalkGeometryService {
         } else {
           throw const FormatException('Unknown walking geometry status');
         }
-      } catch (_) {
-        result = const DisplayWalkLine('unavailable');
+      } catch (error, stackTrace) {
+        result = DisplayWalkLine.failed(
+          error,
+          stackTrace,
+          operation: 'GET /display/walk-geometry',
+        );
       }
       _cache[key] = (
         DateTime.now().add(Duration(seconds: result.resolved ? 300 : 15)),
