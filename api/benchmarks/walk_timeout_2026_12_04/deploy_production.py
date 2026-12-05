@@ -151,7 +151,7 @@ def deploy(out):
         finally:
             del password
             subprocess.run(['docker', '--config', auth, 'logout', REGISTRY], check=True)
-    outer, data = manifest('imageTag=walk-startup-isolation-20261204')
+    outer, data = manifest('imageTag='+DEST.rsplit(':', 1)[1])
     child = outer
     if 'manifests' in data:
         runnable = [x for x in data['manifests'] if x.get('platform') == {'architecture':'amd64', 'os':'linux'}]
