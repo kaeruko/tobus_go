@@ -20,6 +20,8 @@ typedef _RouteMapSource = ({
 
 class RouteMapPreview extends StatefulWidget {
   final List<LatLng> points;
+  final String? originPlaceId;
+  final String? destinationPlaceId;
   final Color routeColor;
   final List<RouteMapSegment>? routeGeometry;
   final LatLng? vehiclePosition;
@@ -39,6 +41,8 @@ class RouteMapPreview extends StatefulWidget {
   const RouteMapPreview({
     super.key,
     required this.points,
+    this.originPlaceId,
+    this.destinationPlaceId,
     this.routeColor = CupertinoColors.activeBlue,
     this.routeGeometry,
     this.vehiclePosition,
@@ -75,6 +79,8 @@ class _RouteMapPreviewState extends State<RouteMapPreview> {
         widget.walkingDisplayController ??
         RouteWalkDisplayController(
           geometry: widget.routeGeometry,
+          originPlaceId: widget.originPlaceId,
+          destinationPlaceId: widget.destinationPlaceId,
           selections: widget.walkingFacilitySelections,
         );
     _walkController.addListener(_walkDisplayChanged);
@@ -298,7 +304,11 @@ class _RouteMapPreviewState extends State<RouteMapPreview> {
           widget.walkingFacilitySelections) {
         _walkController.bindSelections(widget.walkingFacilitySelections);
       }
-      _walkController.updateGeometry(widget.routeGeometry);
+      _walkController.updateGeometry(
+        widget.routeGeometry,
+        originPlaceId: widget.originPlaceId,
+        destinationPlaceId: widget.destinationPlaceId,
+      );
     }
     // Keep route geometry and live vehicle positions current while expanded.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -466,6 +476,9 @@ class _RouteMapPreviewState extends State<RouteMapPreview> {
       // unverified geometry; do not substitute a straight line.
       return null;
     }
+    if (_walkLines.values.any((line) => line.arrivals.any((a) => a != null))) {
+      return l10n.walkOutdoorArrival;
+    }
     return l10n.walkGeometryReference;
   }
 
@@ -583,11 +596,7 @@ class _RouteMapPreviewState extends State<RouteMapPreview> {
     );
   }
 
-  Widget _overlay(
-    AppLocalizations l10n,
-    LatLng center,
-    double zoom,
-  ) {
+  Widget _overlay(AppLocalizations l10n, LatLng center, double zoom) {
     final hasWalk = _routeGeometry?.any((s) => s.kind == 'walk') ?? false;
     final walkStatus = hasWalk ? _walkStatusText(l10n) : null;
     return Positioned.fill(
@@ -668,9 +677,7 @@ class _RouteMapPreviewState extends State<RouteMapPreview> {
           GoogleMap(
             gestureRecognizers: widget.interactive
                 ? <Factory<OneSequenceGestureRecognizer>>{
-                    Factory<EagerGestureRecognizer>(
-                      EagerGestureRecognizer.new,
-                    ),
+                    Factory<EagerGestureRecognizer>(EagerGestureRecognizer.new),
                   }
                 : const <Factory<OneSequenceGestureRecognizer>>{},
             onCameraMove: widget.interactive
@@ -692,6 +699,20 @@ class _RouteMapPreviewState extends State<RouteMapPreview> {
             polylines: _routePolylines(points),
             markers: {
               ..._stationEntranceMarkers(l10n),
+              for (final entry in _walkLines.entries)
+                if (entry.value.available)
+                  for (var side = 0; side < 2; side++)
+                    if (entry.value.arrivals[side] != null)
+                      Marker(
+                        markerId: MarkerId('walk-arrival-${entry.key}-$side'),
+                        position: side == 0
+                            ? entry.value.points!.first
+                            : entry.value.points!.last,
+                        infoWindow: InfoWindow(title: l10n.walkOutdoorArrival),
+                        icon: BitmapDescriptor.defaultMarkerWithHue(
+                          BitmapDescriptor.hueAzure,
+                        ),
+                      ),
               Marker(
                 markerId: const MarkerId('start'),
                 position: points.first,
@@ -739,7 +760,9 @@ class _RouteMapPreviewState extends State<RouteMapPreview> {
       margin: widget.margin,
       child: Column(
         children: [
-          Expanded(child: DecoratedBox(decoration: decoration, child: map)),
+          Expanded(
+            child: DecoratedBox(decoration: decoration, child: map),
+          ),
           if (osmWalks.isNotEmpty)
             Align(
               alignment: Alignment.centerRight,
@@ -790,6 +813,8 @@ class _ExpandedRouteMapPage extends StatelessWidget {
                   points: snapshot.preview.points,
                   routeColor: snapshot.preview.routeColor,
                   routeGeometry: snapshot.preview.routeGeometry,
+                  originPlaceId: snapshot.preview.originPlaceId,
+                  destinationPlaceId: snapshot.preview.destinationPlaceId,
                   walkingDisplayController: snapshot.controller,
                   vehiclePosition: snapshot.preview.vehiclePosition,
                   height: constraints.maxHeight,

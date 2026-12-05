@@ -16,6 +16,7 @@ import xml.etree.ElementTree as ET
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--output', type=Path, required=True)
+    p.add_argument('--device', default='emulator-5554')
     actions = p.add_mutually_exclusive_group()
     actions.add_argument('--tap', nargs=2, type=int)
     actions.add_argument('--text')
@@ -23,7 +24,7 @@ def main():
     actions.add_argument('--swipe', nargs=5, type=int)
     a = p.parse_args()
     a.output.mkdir(parents=True, exist_ok=False)
-    prefix = ['adb', '-s', 'emulator-5554']
+    prefix = ['adb', '-s', a.device]
     action = None
     if a.tap:
         action = ['shell', 'input', 'tap', *map(str, a.tap)]

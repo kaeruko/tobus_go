@@ -18,6 +18,8 @@ class RouteSearchState {
   final String toNameJa;
   final String fromNameEn;
   final String toNameEn;
+  final String? fromPlaceId;
+  final String? toPlaceId;
   final String? pref;
   final Set<String> transportScope;
   bool get busOnly =>
@@ -51,6 +53,8 @@ class RouteSearchState {
     this.toNameJa = '',
     this.fromNameEn = '',
     this.toNameEn = '',
+    this.fromPlaceId,
+    this.toPlaceId,
     this.pref,
     this.transportScope = TransportServiceId.legacyDefault,
     this.acceptExperimentalTransferModel = false,
@@ -76,6 +80,10 @@ class RouteSearchState {
     String? toNameJa,
     String? fromNameEn,
     String? toNameEn,
+    String? fromPlaceId,
+    String? toPlaceId,
+    bool clearFromPlaceId = false,
+    bool clearToPlaceId = false,
     String? pref,
     bool? busOnly,
     Set<String>? transportScope,
@@ -104,6 +112,8 @@ class RouteSearchState {
       toNameJa: toNameJa ?? this.toNameJa,
       fromNameEn: fromNameEn ?? this.fromNameEn,
       toNameEn: toNameEn ?? this.toNameEn,
+      fromPlaceId: clearFromPlaceId ? null : (fromPlaceId ?? this.fromPlaceId),
+      toPlaceId: clearToPlaceId ? null : (toPlaceId ?? this.toPlaceId),
       pref: pref ?? this.pref,
       transportScope:
           transportScope ??
@@ -196,6 +206,8 @@ class RouteSearchNotifier extends StateNotifier<RouteSearchState> {
       toNameJa: toNameJa,
       fromNameEn: fromNameEn,
       toNameEn: toNameEn,
+      fromPlaceId: savedRouteReference?.originPlaceId,
+      toPlaceId: savedRouteReference?.destinationPlaceId,
       pref: preference,
       transportScope: normalizeTransportScope(transportScope, busOnly: false),
       acceptExperimentalTransferModel: acceptExperimentalTransferModel ?? false,
@@ -204,10 +216,18 @@ class RouteSearchNotifier extends StateNotifier<RouteSearchState> {
     );
   }
 
-  void setFrom(String from, {String? name, String? nameJa, String? nameEn}) {
+  void setFrom(
+    String from, {
+    String? name,
+    String? nameJa,
+    String? nameEn,
+    String? placeId,
+  }) {
     _generation++;
     state = state.copyWith(
       from: from,
+      fromPlaceId: placeId,
+      clearFromPlaceId: placeId == null,
       clearSavedRouteReference: from != state.from,
       fromName: name ?? from,
       fromNameJa: nameJa ?? '',
@@ -221,10 +241,18 @@ class RouteSearchNotifier extends StateNotifier<RouteSearchState> {
     );
   }
 
-  void setTo(String to, {String? name, String? nameJa, String? nameEn}) {
+  void setTo(
+    String to, {
+    String? name,
+    String? nameJa,
+    String? nameEn,
+    String? placeId,
+  }) {
     _generation++;
     state = state.copyWith(
       to: to,
+      toPlaceId: placeId,
+      clearToPlaceId: placeId == null,
       clearSavedRouteReference: to != state.to,
       toName: name ?? to,
       toNameJa: nameJa ?? '',
@@ -244,6 +272,8 @@ class RouteSearchNotifier extends StateNotifier<RouteSearchState> {
     state = RouteSearchState(
       from: current.to,
       to: current.from,
+      fromPlaceId: current.toPlaceId,
+      toPlaceId: current.fromPlaceId,
       fromName: current.toName,
       toName: current.fromName,
       fromNameJa: current.toNameJa,
@@ -365,6 +395,8 @@ class RouteSearchNotifier extends StateNotifier<RouteSearchState> {
               ? state.toNameJa
               : state.toName,
           originNameEn: state.fromNameEn,
+          originPlaceId: state.fromPlaceId,
+          destinationPlaceId: state.toPlaceId,
           destinationNameEn: state.toNameEn,
           startTime: searchTime,
           preference: state.pref ?? 'fewTransfers',

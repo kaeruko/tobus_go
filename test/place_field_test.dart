@@ -498,7 +498,8 @@ void main() {
               value: '',
               displayValue: '',
               onChanged: (_, _) {},
-              onResolved: (value, display, nameJa, nameEn) {
+              onPlaceResolved: (value, display, nameJa, nameEn, placeId) {
+                expect(placeId, 'hirai-7');
                 resolvedValue = value;
                 resolvedDisplay = display;
                 resolvedJa = nameJa;

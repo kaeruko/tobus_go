@@ -154,6 +154,8 @@ class _ActiveRouteContentState extends State<ActiveRouteContent> {
           RouteMapPreview(
             points: widget.candidate.points,
             routeGeometry: widget.candidate.routeGeometry,
+            originPlaceId: widget.candidate.originPlaceId,
+            destinationPlaceId: widget.candidate.destinationPlaceId,
             vehiclePosition: _vehiclePosition,
           ),
           const SizedBox(height: 16),

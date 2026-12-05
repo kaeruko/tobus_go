@@ -74,6 +74,8 @@ class Candidate {
   final String? originName;
   final String? destinationName;
   final String? originNameEn;
+  final String? originPlaceId;
+  final String? destinationPlaceId;
   final String? destinationNameEn;
   final String? preference;
   final DateTime? departureDate;
@@ -106,6 +108,8 @@ class Candidate {
     this.originName,
     this.destinationName,
     this.originNameEn,
+    this.originPlaceId,
+    this.destinationPlaceId,
     this.destinationNameEn,
     this.preference,
     this.departureDate,
@@ -221,6 +225,8 @@ class Candidate {
           : null,
       originName: originName,
       destinationName: destinationName,
+      originPlaceId: j['origin_place_id'] as String?,
+      destinationPlaceId: j['destination_place_id'] as String?,
       originNameEn: originNameEn,
       destinationNameEn: destinationNameEn,
       preference: j['preference']?.toString(),
@@ -582,8 +588,11 @@ class Candidate {
       totalTime: totalTime,
       steps: steps,
       points: points,
+      routeGeometry: routeGeometry,
       originName: originName,
       destinationName: destinationName,
+      originPlaceId: originPlaceId,
+      destinationPlaceId: destinationPlaceId,
       originNameEn: originNameEn,
       destinationNameEn: destinationNameEn,
       preference: preference,
@@ -625,6 +634,9 @@ class Candidate {
             .toList(),
       'origin_name': originName,
       'destination_name': destinationName,
+      if (originPlaceId != null) 'origin_place_id': originPlaceId,
+      if (destinationPlaceId != null)
+        'destination_place_id': destinationPlaceId,
       'origin_name_en': originNameEn,
       'destination_name_en': destinationNameEn,
       'preference': preference,

@@ -1009,6 +1009,8 @@ class _RouteDetailPageState extends ConsumerState<RouteDetailPage> {
               destination: end,
               originName: originLabel,
               destinationName: destinationLabel,
+              originPlaceId: reverse ? original.destinationPlaceId : original.originPlaceId,
+              destinationPlaceId: reverse ? original.originPlaceId : original.destinationPlaceId,
               startTime: targetTime,
               preference: original.preference ?? 'fewTransfers',
               farePolicyId: policyId,
@@ -1270,6 +1272,8 @@ class _RouteDetailPageState extends ConsumerState<RouteDetailPage> {
                 child: RouteMapPreview(
                   points: widget.candidate.points,
                   routeGeometry: widget.candidate.routeGeometry,
+                  originPlaceId: widget.candidate.originPlaceId,
+                  destinationPlaceId: widget.candidate.destinationPlaceId,
                 ),
               ),
 

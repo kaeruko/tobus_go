@@ -1,6 +1,12 @@
 import 'app_localizations.dart';
 
 extension DisplayWalkLocalizations on AppLocalizations {
+  String get walkOutdoorArrival => _walkText(
+    '建物付近の屋外到達点まで。入口までの接続は未確認。到達点：Google Maps',
+    'To the outdoor arrival point near the building. Connection to the entrance is unverified. Arrival point: Google Maps',
+    '건물 근처 야외 도착점까지 표시합니다. 입구 연결은 미확인입니다. 도착점: Google Maps',
+    '显示至建筑附近的室外到达点。入口连接尚未确认。到达点：Google Maps',
+  );
   String get partialWalkGeometry => _walkText(
     '一部の徒歩経路を取得できません。取得できた区間だけ表示しています。',
     'Some walking sections are unavailable. Only retrieved sections are shown.',

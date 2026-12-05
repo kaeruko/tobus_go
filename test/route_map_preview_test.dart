@@ -66,6 +66,50 @@ void main() {
     });
   });
 
+  testWidgets('outdoor arrival ends the dotted line and keeps the destination marker', (tester) async {
+    final previous = ApiClient.httpClient;
+    addTearDown(() => ApiClient.httpClient = previous);
+    configureApiBase(Uri.parse('https://map-arrival.example.test'));
+    const start = LatLng(35, 139);
+    const representative = LatLng(35.001, 139.001);
+    const arrival = LatLng(35.0008, 139.0008);
+    ApiClient.httpClient = MockClient((request) async => http.Response(jsonEncode({
+      'status': 'available', 'source': 'openstreetmap',
+      'points': [[35,139],[35.0008,139.0008]],
+      'place_arrivals': [null, {
+        'kind': 'provider_walk_arrival', 'source': 'google_places', 'place_id': 'court',
+        'point': [35.0008,139.0008], 'representative': [35.001,139.001],
+        'unverified_connection': true,
+      }],
+    }), 200));
+    await tester.pumpWidget(CupertinoApp(
+      locale: const Locale('ja'),
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: CupertinoPageScaffold(child: RouteMapPreview(
+        points: const [start,representative], destinationPlaceId: 'court',
+        routeGeometry: [RouteMapSegment(kind: 'walk', points: const [start,representative])],
+      )),
+    ));
+    await tester.pumpAndSettle();
+    void verifyMap() {
+      final map = tester.widget<GoogleMap>(find.byType(GoogleMap).last);
+      expect(map.polylines.single.points.last, arrival);
+      expect(map.polylines.single.points, isNot(contains(representative)));
+      expect(map.polylines.single.patterns, isNotEmpty);
+      expect(map.markers.singleWhere((m) => m.markerId.value == 'end').position, representative);
+      final marker = map.markers.singleWhere((m) => m.markerId.value == 'walk-arrival-0-1');
+      expect(marker.position, arrival);
+      expect(marker.infoWindow.title, contains('屋外到達点'));
+      expect(marker.infoWindow.title, contains('Google Maps'));
+      expect(map.markers.any((m) => m.markerId.value.startsWith('walk-facility')), isFalse);
+    }
+    verifyMap();
+    await tester.tap(find.byKey(const ValueKey('route-map-expand')));
+    await tester.pumpAndSettle();
+    verifyMap();
+  });
+
   testWidgets(
     'station selection is explicit, survives expansion, and can be cleared',
     (tester) async {

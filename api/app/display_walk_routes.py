@@ -5,11 +5,14 @@ import struct
 import zlib
 from time import perf_counter
 
-from fastapi import Header, Query
+import httpx
+from fastapi import Header, Query, HTTPException
 from fastapi.responses import JSONResponse
 
 from display_walk_geometry import configured_service
 from tokyo_osm_walk import CREDIT, CREDIT_URL
+from app.services.walk_place_arrival import resolve_walk_arrival
+from walking_access import haversine_m
 
 _logger = logging.getLogger(__name__)
 _logger.setLevel(logging.INFO)
@@ -50,6 +53,8 @@ def register_display_walk_routes(app):
         end_lon: float = Query(ge=-180, le=180),
         start_facility_id: str | None = Query(default=None, max_length=100),
         end_facility_id: str | None = Query(default=None, max_length=100),
+        start_place_id: str | None = Query(default=None, min_length=1, max_length=256, pattern=r'^[A-Za-z0-9_-]+$'),
+        end_place_id: str | None = Query(default=None, min_length=1, max_length=256, pattern=r'^[A-Za-z0-9_-]+$'),
         capability: str | None = Header(default=None, alias='X-ToeiGo-Walk-Display'),
     ):
         path, digest = _network_configuration(capability)
@@ -59,19 +64,45 @@ def register_display_walk_routes(app):
             started = perf_counter()
             service = configured_service(path, digest)
             loaded = perf_counter()
+            start, end = (start_lat, start_lon), (end_lat, end_lon)
+            arrivals = [None, None]
+            if any(group_id is not None and group_id not in service.facilities.groups
+                   for group_id in (start_facility_id, end_facility_id)):
+                return JSONResponse(status_code=422, content={'status': 'unreviewed_facility'})
+            for i, (point, place_id, facility_id) in enumerate((
+                    (start, start_place_id, start_facility_id),
+                    (end, end_place_id, end_facility_id))):
+                if place_id is not None and facility_id is not None:
+                    return JSONResponse(status_code=422, content={'status': 'conflicting_endpoint_identity'})
+                if place_id is not None and not service.has_ground_access(point):
+                    arrivals[i] = resolve_walk_arrival(place_id, point)
+                    if arrivals[i] is None:
+                        return dict(status='no_walk_arrival', points=[], place_arrivals=arrivals)
+            if arrivals[0] is not None:
+                start = tuple(arrivals[0]['point'])
+            if arrivals[1] is not None:
+                end = tuple(arrivals[1]['point'])
+            resolved = perf_counter()
+            arrival_options = dict(start_ground_only=arrivals[0] is not None,
+                                   end_ground_only=arrivals[1] is not None) if any(arrivals) else {}
             if start_facility_id is not None or end_facility_id is not None:
-                if any(group_id is not None and group_id not in service.facilities.groups
-                       for group_id in (start_facility_id, end_facility_id)):
-                    return JSONResponse(status_code=422, content={'status': 'unreviewed_facility'})
-                result = service.geometry((start_lat, start_lon), (end_lat, end_lon),
-                    start_facility_id=start_facility_id, end_facility_id=end_facility_id)
+                result = service.geometry(start, end,
+                    start_facility_id=start_facility_id, end_facility_id=end_facility_id, **arrival_options)
             else:
-                result = service.geometry((start_lat, start_lon), (end_lat, end_lon))
+                result = service.geometry(start, end, **arrival_options)
+            if any(arrivals):
+                if result['status'] == 'available':
+                    for arrival, foot in zip(arrivals, (result['points'][0], result['points'][-1])):
+                        if arrival is not None:
+                            arrival['ground_projection_offset_m'] = haversine_m(*arrival['point'], *foot)
+                result['place_arrivals'] = arrivals
             _logger.info(
-                'Display walking geometry status=%s points=%s service_ms=%.3f geometry_ms=%.3f',
+                'Display walking geometry status=%s points=%s service_ms=%.3f arrival_ms=%.3f geometry_ms=%.3f',
                 result['status'], len(result.get('points', [])),
-                (loaded - started) * 1000, (perf_counter() - loaded) * 1000)
+                (loaded - started) * 1000, (resolved - loaded) * 1000,
+                (perf_counter() - resolved) * 1000)
             return result
-        except (OSError, ValueError, KeyError, TypeError, struct.error, zlib.error):
+        except (OSError, ValueError, KeyError, TypeError, struct.error, zlib.error,
+                httpx.RequestError, HTTPException):
             _logger.exception('Display walking geometry unavailable')
             return JSONResponse(status_code=503, content={'status': 'unavailable'})

@@ -9,17 +9,77 @@ import '../core/api_client.dart';
 import '../core/city_profile.dart';
 import '../models/route_map_segment.dart';
 
+class DisplayWalkArrival {
+  final String placeId;
+  final LatLng point;
+  const DisplayWalkArrival(this.placeId, this.point);
+
+  static List<DisplayWalkArrival?> parsePair(
+    Object? raw,
+    List<String?> expected,
+    List<LatLng> representatives,
+  ) {
+    if (raw == null) return const [null, null];
+    if (raw is! List || raw.length != 2) {
+      throw const FormatException('Invalid Place arrival pair');
+    }
+    final result = <DisplayWalkArrival?>[];
+    for (var i = 0; i < 2; i++) {
+      final row = raw[i];
+      if (row == null) {
+        result.add(null);
+        continue;
+      }
+      if (row is! Map ||
+          expected[i] == null ||
+          row['place_id'] != expected[i] ||
+          row['kind'] != 'provider_walk_arrival' ||
+          row['source'] != 'google_places' ||
+          row['unverified_connection'] != true) {
+        throw const FormatException('Unverified Place arrival identity');
+      }
+      LatLng coordinate(Object? value) {
+        if (value is! List ||
+            value.length != 2 ||
+            value.any((v) => v is! num)) {
+          throw const FormatException('Invalid Place arrival coordinate');
+        }
+        final lat = (value[0] as num).toDouble();
+        final lon = (value[1] as num).toDouble();
+        if (!lat.isFinite ||
+            !lon.isFinite ||
+            lat.abs() > 90 ||
+            lon.abs() > 180) {
+          throw const FormatException('Invalid Place arrival coordinate');
+        }
+        return LatLng(lat, lon);
+      }
+
+      if (coordinate(row['representative']) != representatives[i]) {
+        throw const FormatException('Place representative mismatch');
+      }
+      result.add(DisplayWalkArrival(expected[i]!, coordinate(row['point'])));
+    }
+    return List.unmodifiable(result);
+  }
+}
+
 class DisplayWalkLine {
   final String status;
   final List<LatLng>? points;
+  final List<DisplayWalkArrival?> arrivals;
   final Object? error;
   final StackTrace? stackTrace;
-  const DisplayWalkLine(this.status, [this.points])
-    : error = null,
-      stackTrace = null;
+  const DisplayWalkLine(
+    this.status, [
+    this.points,
+    this.arrivals = const [null, null],
+  ]) : error = null,
+       stackTrace = null;
 
   const DisplayWalkLine._failure(this.error, this.stackTrace)
-    : status = 'unavailable',
+    : arrivals = const [null, null],
+      status = 'unavailable',
       points = null;
 
   factory DisplayWalkLine.failed(
@@ -116,6 +176,8 @@ class DisplayWalkGeometryService {
     List<LatLng> points, {
     String? startFacilityId,
     String? endFacilityId,
+    String? startPlaceId,
+    String? endPlaceId,
   }) async {
     if (points.length < 2) return const DisplayWalkLine('unavailable');
     final legs = await Future.wait([
@@ -125,6 +187,8 @@ class DisplayWalkGeometryService {
           points[i + 1],
           startFacilityId: i == 0 ? startFacilityId : null,
           endFacilityId: i + 2 == points.length ? endFacilityId : null,
+          startPlaceId: i == 0 ? startPlaceId : null,
+          endPlaceId: i + 2 == points.length ? endPlaceId : null,
         ),
     ]);
     final joined = <LatLng>[];
@@ -140,6 +204,7 @@ class DisplayWalkGeometryService {
     return DisplayWalkLine(
       joined.length == 1 ? 'same_ground_node' : 'available',
       List.unmodifiable(joined),
+      [legs.first.arrivals.first, legs.last.arrivals.last],
     );
   }
 
@@ -172,6 +237,8 @@ class DisplayWalkGeometryService {
     LatLng end, {
     String? startFacilityId,
     String? endFacilityId,
+    String? startPlaceId,
+    String? endPlaceId,
   }) async {
     final key = jsonEncode([
       kApiBase,
@@ -182,6 +249,8 @@ class DisplayWalkGeometryService {
       end.longitude,
       startFacilityId,
       endFacilityId,
+      startPlaceId,
+      endPlaceId,
     ]);
     final cached = _cache.remove(key);
     if (cached != null && cached.$1.isAfter(DateTime.now())) {
@@ -189,6 +258,7 @@ class DisplayWalkGeometryService {
       return cached.$2;
     }
     return _inflight.putIfAbsent(key, () async {
+      final timer = Stopwatch()..start();
       DisplayWalkLine result;
       try {
         final json = await ApiClient.get(
@@ -200,12 +270,19 @@ class DisplayWalkGeometryService {
             'end_lon': '${end.longitude}',
             if (startFacilityId != null) 'start_facility_id': startFacilityId,
             if (endFacilityId != null) 'end_facility_id': endFacilityId,
+            if (startPlaceId != null) 'start_place_id': startPlaceId,
+            if (endPlaceId != null) 'end_place_id': endPlaceId,
           },
           // Product deadline; diagnostic probes configure their own timeout.
           timeout: const Duration(seconds: 10),
           expectedErrorStatuses: {422, 503},
         );
         final status = json['status'];
+        final arrivals = DisplayWalkArrival.parsePair(
+          json['place_arrivals'],
+          [startPlaceId, endPlaceId],
+          [start, end],
+        );
         if (status == 'available' || status == 'same_ground_node') {
           if (json['source'] != 'openstreetmap') {
             throw const FormatException('Unverified walking geometry source');
@@ -270,11 +347,13 @@ class DisplayWalkGeometryService {
               'source': 'openstreetmap',
               'points': json['points'],
             });
-            result = DisplayWalkLine('available', segment.points);
+            result = DisplayWalkLine('available', segment.points, arrivals);
           }
         } else if (const {
           'outside_coverage',
           'no_ground_match',
+          'no_walk_arrival',
+          'conflicting_endpoint_identity',
           'no_walkable_connection',
           'unavailable',
           'unreviewed_facility',
@@ -290,6 +369,11 @@ class DisplayWalkGeometryService {
           operation: 'GET /display/walk-geometry',
         );
       }
+      developer.log(
+        'GET /display/walk-geometry status=${result.status} '
+        'points=${result.points?.length ?? 0} elapsed_ms=${timer.elapsedMilliseconds}',
+        name: 'display_walk',
+      );
       _cache[key] = (
         DateTime.now().add(Duration(seconds: result.resolved ? 300 : 15)),
         result,

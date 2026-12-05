@@ -15,6 +15,8 @@ class RouteSearchRequest {
   final String originName;
   final String destinationName;
   final String? originNameEn;
+  final String? originPlaceId;
+  final String? destinationPlaceId;
   final String? destinationNameEn;
   final DateTime startTime;
   final String? preference;
@@ -29,6 +31,8 @@ class RouteSearchRequest {
     required String originName,
     required String destinationName,
     String? originNameEn,
+    this.originPlaceId,
+    this.destinationPlaceId,
     String? destinationNameEn,
     required this.startTime,
     this.preference,
@@ -125,6 +129,8 @@ class ApiRouteSearchService implements RouteSearchService {
       request.originName,
       request.destinationName,
       request.originNameEn,
+      request.originPlaceId,
+      request.destinationPlaceId,
       request.destinationNameEn,
     ]);
     return _inFlight.putIfAbsent(
@@ -209,6 +215,13 @@ class ApiRouteSearchService implements RouteSearchService {
         map['origin_name_en'] = request.originNameEn;
       }
 
+      // Local display identity only: never included in the /route request.
+      if (request.originPlaceId != null) {
+        map['origin_place_id'] = request.originPlaceId;
+      }
+      if (request.destinationPlaceId != null) {
+        map['destination_place_id'] = request.destinationPlaceId;
+      }
       final candidate = Candidate.fromJson(map);
       if (candidate.id.isEmpty) {
         throw const FormatException('route candidate is missing id');

@@ -419,12 +419,13 @@ class RouteSearchPageState extends ConsumerState<RouteSearchPage> {
                                   notifier.triggerSearch();
                                 }
                               },
-                              onResolved: (val, desc, nameJa, nameEn) {
+                              onPlaceResolved: (val, desc, nameJa, nameEn, placeId) {
                                 notifier.setFrom(
                                   val,
                                   name: desc,
                                   nameJa: nameJa,
                                   nameEn: nameEn,
+                                  placeId: placeId,
                                 );
                                 if (_canAutoSearchAfterEditingFrom()) {
                                   notifier.triggerSearch();
@@ -487,12 +488,13 @@ class RouteSearchPageState extends ConsumerState<RouteSearchPage> {
                                   notifier.triggerSearch();
                                 }
                               },
-                              onResolved: (val, desc, nameJa, nameEn) {
+                              onPlaceResolved: (val, desc, nameJa, nameEn, placeId) {
                                 notifier.setTo(
                                   val,
                                   name: desc,
                                   nameJa: nameJa,
                                   nameEn: nameEn,
+                                  placeId: placeId,
                                 );
                                 if (_canAutoSearchAfterEditingTo()) {
                                   notifier.triggerSearch();

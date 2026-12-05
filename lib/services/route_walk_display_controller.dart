@@ -12,11 +12,17 @@ import 'display_walk_geometry_service.dart';
 class RouteWalkDisplayController extends ChangeNotifier {
   RouteWalkDisplayController({
     List<RouteMapSegment>? geometry,
+    String? originPlaceId,
+    String? destinationPlaceId,
     ValueNotifier<Map<int, DisplayWalkFacilitySelection>>? selections,
     DisplayWalkGeometryService? service,
   }) : _service = service ?? DisplayWalkGeometryService.shared {
     bindSelections(selections);
-    updateGeometry(geometry);
+    updateGeometry(
+      geometry,
+      originPlaceId: originPlaceId,
+      destinationPlaceId: destinationPlaceId,
+    );
   }
 
   final DisplayWalkGeometryService _service;
@@ -29,6 +35,8 @@ class RouteWalkDisplayController extends ChangeNotifier {
   bool _hasGeometry = false;
   int _generation = 0;
   String _geometryKey = '';
+  String? _originPlaceId;
+  String? _destinationPlaceId;
   List<RouteMapSegment>? _geometry;
   Map<int, DisplayWalkFacilitySelection> _selections = const {};
   final Map<int, DisplayWalkLine> _lines = {};
@@ -66,11 +74,21 @@ class RouteWalkDisplayController extends ChangeNotifier {
     _restart();
   }
 
-  void updateGeometry(List<RouteMapSegment>? geometry) {
+  void updateGeometry(
+    List<RouteMapSegment>? geometry, {
+    String? originPlaceId,
+    String? destinationPlaceId,
+  }) {
     if (_disposed) return;
-    final key = jsonEncode(geometry?.map((g) => g.toJson()).toList());
+    final key = jsonEncode([
+      geometry?.map((g) => g.toJson()).toList(),
+      originPlaceId,
+      destinationPlaceId,
+    ]);
     if (_hasGeometry && key == _geometryKey) return;
     if (_hasGeometry) _selections = const {};
+    _originPlaceId = originPlaceId;
+    _destinationPlaceId = destinationPlaceId;
     _geometry = geometry == null ? null : List.unmodifiable(geometry);
     _geometryKey = key;
     _hasGeometry = true;
@@ -148,6 +166,18 @@ class RouteWalkDisplayController extends ChangeNotifier {
         segment.points,
         startFacilityId: selection?.startId,
         endFacilityId: selection?.endId,
+        startPlaceId:
+            index == 0 &&
+                segment.startStationId == null &&
+                selection?.startId == null
+            ? _originPlaceId
+            : null,
+        endPlaceId:
+            index == _geometry!.length - 1 &&
+                segment.endStationId == null &&
+                selection?.endId == null
+            ? _destinationPlaceId
+            : null,
       );
     } catch (error, stackTrace) {
       line = DisplayWalkLine.failed(

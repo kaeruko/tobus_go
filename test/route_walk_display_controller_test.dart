@@ -21,6 +21,8 @@ class PendingWalkService extends DisplayWalkGeometryService {
     List<LatLng> points, {
     String? startFacilityId,
     String? endFacilityId,
+    String? startPlaceId,
+    String? endPlaceId,
   }) {
     final result = Completer<DisplayWalkLine>();
     requests.add((points: points, endId: endFacilityId, result: result));

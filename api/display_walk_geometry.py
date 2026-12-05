@@ -101,14 +101,16 @@ class DisplayWalkGeometry:
         # endpoint pairs are exact floats; reverse walks have distinct entries.
         self._cached = lru_cache(maxsize=512)(self._route)
 
-    def geometry(self, start, end, *, start_facility_id=None, end_facility_id=None):
+    def geometry(self, start, end, *, start_facility_id=None, end_facility_id=None,
+                 start_ground_only=False, end_ground_only=False):
         if not all(math.isfinite(v) for v in (*start, *end)):
             raise ValueError('Non-finite coordinates')
         # JSON round-trip gives each request its own result, including point lists.
         for group_id in (start_facility_id, end_facility_id):
             if group_id is not None:
                 self.facilities.explicit_group(group_id)
-        return json.loads(self._cached(tuple(start), tuple(end), start_facility_id, end_facility_id))
+        return json.loads(self._cached(tuple(start), tuple(end), start_facility_id, end_facility_id,
+                                       start_ground_only, end_ground_only))
 
     def _routing_network(self, *, facility_route, explicit_facility):
         # Explicitly selected station access uses the same directed walking
@@ -140,15 +142,16 @@ class DisplayWalkGeometry:
                 return ordinary, entrance, ordinary_access, access
         return None
 
-    def _route(self, start, end, start_facility_id=None, end_facility_id=None):
+    def _route(self, start, end, start_facility_id=None, end_facility_id=None,
+               start_ground_only=False, end_ground_only=False):
         result = dict(schema=SCHEMA, status='no_walkable_connection',
                       source='openstreetmap', attribution=CREDIT,
                       license_url=CREDIT_URL, version=self.network['source']['sha256'])
         if not inside(self.network['bounds'], start) or not inside(self.network['bounds'], end):
             result['status'] = 'outside_coverage'
             return json.dumps(result)
-        starts, start_facility = self._access(start, start_facility_id)
-        ends, end_facility = self._access(end, end_facility_id)
+        starts, start_facility = self._access(start, start_facility_id, ground_only=start_ground_only)
+        ends, end_facility = self._access(end, end_facility_id, ground_only=end_ground_only)
         if not starts or not ends:
             result['status'] = 'no_ground_match'
             return json.dumps(result)
@@ -201,7 +204,16 @@ class DisplayWalkGeometry:
                               endpoint_access=[start_access, end_access])
         return json.dumps(result)
 
-    def _access(self, point, facility_id=None):
+    def has_ground_access(self, point):
+        """Use the existing strict projection/review policy for display resolution."""
+        return bool(self._access(point)[0])
+
+    def _access(self, point, facility_id=None, *, ground_only=False):
+        if ground_only:
+            if facility_id is not None:
+                raise ValueError('Ground-only arrival cannot select a facility')
+            anchor = snap(self.network, point)
+            return ([(anchor, {'kind': 'ground_projection'})], None) if anchor is not None else ([], None)
         if facility_id is not None:
             row = self.facilities.explicit_group(facility_id)
             # Radius is an abuse/mistake guard after explicit identity selection,

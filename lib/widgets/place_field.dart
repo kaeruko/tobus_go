@@ -12,6 +12,14 @@ class PlaceField extends StatefulWidget {
   final void Function(String value, String desc) onChanged;
   final void Function(String value, String desc, String nameJa, String nameEn)?
   onResolved;
+  final void Function(
+    String value,
+    String desc,
+    String nameJa,
+    String nameEn,
+    String placeId,
+  )?
+  onPlaceResolved;
   final VoidCallback? onCurrentLocationPressed;
 
   const PlaceField({
@@ -21,6 +29,7 @@ class PlaceField extends StatefulWidget {
     required this.displayValue,
     required this.onChanged,
     this.onResolved,
+    this.onPlaceResolved,
     this.onCurrentLocationPressed,
   });
 
@@ -365,11 +374,7 @@ class _PlaceFieldState extends State<PlaceField> {
       }
       final response = await ApiClient.get(
         '/details',
-        params: {
-          'place_id': placeId,
-          'lang': language,
-          'essentials': 'true',
-        },
+        params: {'place_id': placeId, 'lang': language, 'essentials': 'true'},
       );
       final detail = _parsePlaceDetail(
         response,
@@ -397,7 +402,15 @@ class _PlaceFieldState extends State<PlaceField> {
       });
       final value = '${detail.lat},${detail.lon}';
       final resolved = widget.onResolved;
-      if (resolved != null) {
+      if (widget.onPlaceResolved != null) {
+        widget.onPlaceResolved!(
+          value,
+          displayName,
+          resolvedNameJa,
+          resolvedNameEn,
+          placeId,
+        );
+      } else if (resolved != null) {
         resolved(value, displayName, resolvedNameJa, resolvedNameEn);
       } else {
         widget.onChanged(value, displayName);
