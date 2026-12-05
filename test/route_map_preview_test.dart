@@ -66,7 +66,7 @@ void main() {
     });
   });
 
-  testWidgets('outdoor arrival ends the dotted line and keeps the destination marker', (tester) async {
+  testWidgets('outdoor arrival keeps the dotted line and marker without a map overlay', (tester) async {
     final previous = ApiClient.httpClient;
     addTearDown(() => ApiClient.httpClient = previous);
     configureApiBase(Uri.parse('https://map-arrival.example.test'));
@@ -102,6 +102,9 @@ void main() {
       expect(marker.position, arrival);
       expect(marker.infoWindow.title, contains('屋外到達点'));
       expect(marker.infoWindow.title, contains('Google Maps'));
+      expect(marker.infoWindow.title, contains('入口までの接続は未確認'));
+      expect(find.byKey(const ValueKey('walk-geometry-status')), findsNothing);
+      expect(find.text('© OpenStreetMap contributors'), findsWidgets);
       expect(map.markers.any((m) => m.markerId.value.startsWith('walk-facility')), isFalse);
     }
     verifyMap();

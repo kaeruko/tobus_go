@@ -477,7 +477,9 @@ class _RouteMapPreviewState extends State<RouteMapPreview> {
       return null;
     }
     if (_walkLines.values.any((line) => line.arrivals.any((a) => a != null))) {
-      return l10n.walkOutdoorArrival;
+      // Keep the explanation on the outdoor-arrival marker, not over the map.
+      // The destination marker and map/source attribution remain visible.
+      return null;
     }
     return l10n.walkGeometryReference;
   }
