@@ -1,0 +1,9 @@
+# TestFlight version synchronization (2026-12-05)
+
+2026-12-02 run 46911652882 uploaded 1.0.51 (219) successfully but the post-upload checkout failed because four generated localization files were dirty. 2026-12-05 run 47486530930 selected 1.0.51 again from pubspec 1.0.50 and the approved-version gate rejected it. No IPA was uploaded in the latter run.
+
+The next-version policy now queries both App Store versions and iOS prerelease versions (Apple API: https://developer.apple.com/documentation/appstoreconnectapi/get-v1-prereleaseversions). It increments the patch of the maximum of pubspec, latest approved version and recorded TestFlight versions. Rebuild mode explicitly resolves the single pending App Store version, permits stale pubspec only if the selected version is not older, and refuses newer prerelease records. Existing newer App Store records, malformed/duplicate versions, unknown states and API errors stop the workflow. No API fallback or force push. Build-number calculation is unchanged.
+
+After upload, a detached worktree at the fetched main commit saves only pubspec marketing version, preserving the current Android suffix. Dirty generated files in the build checkout are not reset, stashed or committed. Unexpected version changes, suffix regression and concurrent push rejection remain failures. A later new dispatch recalculates using Apple history; do not rerun an old failed run. The existing pubspec is intentionally unchanged until a successful upload.
+
+Regression tests cover the observed stale version, beta-only upload, numerical comparison, pending rebuild, malformed input, dirty checkout, concurrent Android suffix update, idempotence and conflicting main version. They are wired into the existing repository-safety CI job. Live Apple API, actual upload and CI success are not yet verified at the time of this change. No AWS or store operation is requested by this commit.
