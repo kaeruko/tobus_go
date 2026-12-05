@@ -60,6 +60,12 @@ jobs:
         shell: bash
         run: sh -n scripts/generate_ios_localized_info_plist.sh
 
+      - name: Test iOS TestFlight version policy and isolated persistence
+        shell: bash
+        run: |
+          ruby scripts/test_ios_testflight_version.rb
+          bash scripts/test_persist_ios_testflight_version.sh
+
   flutter:
     name: Flutter analyze and Tokyo Android
     runs-on: ubuntu-latest
