@@ -56,6 +56,10 @@ class _FakeS3:
             raise _PreconditionFailed()
         return {"Metadata": dict(self.metadata.get(Key, {})), "ETag": etag}
 
+    def list_objects_v2(self, Bucket, Prefix, MaxKeys):
+        keys = sorted(key for key in self.objects if key.startswith(Prefix))[:MaxKeys]
+        return {"Contents": [{"Key": key} for key in keys]}
+
     def put_object(self, Bucket, Key, Body, **kwargs):
         if kwargs.get("IfNoneMatch") == "*" and Key in self.objects:
             raise _PreconditionFailed()

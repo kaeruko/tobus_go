@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import shutil
 import tempfile
@@ -26,6 +27,7 @@ from gtfs_refresh import (
     validate_gtfs_zip,
 )
 from gtfs_loader import GtfsRepository
+from gtfs_observability import record_outcome, verify_current_release
 from gtfs_state import (
     GTFS_STATE_SCHEMA_VERSION,
     CompiledGtfsArtifact,
@@ -39,9 +41,11 @@ from tokyo_static_compatibility import (
     load_tokyo_prebuilt,
     validate_toei_bus_graph_gtfs,
 )
+from production_health_probe import ProbeFailure
 
 
 DEFAULT_COMPILED_PREFIX = "gtfs/toei/compiled"
+logger = logging.getLogger(__name__)
 
 
 def _error_code(error: Exception) -> str | None:
@@ -231,6 +235,7 @@ class GraphCheckedPublication:
             try:
                 validate_toei_bus_graph_gtfs(data["G"], data["TM"], repository)
             except TokyoStaticCompatibilityError as error:
+                error.gtfs_candidate_sha256 = state["sha256"]
                 diagnostic = _json_bytes({
                     "candidate": state,
                     "graph_sha256": self.graph_sha256,
@@ -490,6 +495,8 @@ def lambda_handler(event, context):
         state_key=os.getenv("GTFS_STATE_KEY", DEFAULT_STATE_KEY),
         version_prefix=os.getenv("GTFS_VERSION_PREFIX", DEFAULT_VERSION_PREFIX),
     )
+    probe_url = os.getenv("MONITORING_API_BASE_URL")
+    publish_result = None
     try:
         result = refresh_gtfs_with_compiled_state(
             downloader=UrllibDownloader(),
@@ -503,7 +510,33 @@ def lambda_handler(event, context):
                 DEFAULT_COMPILED_PREFIX,
             ),
         )
+        publish_result = result
+        if probe_url:
+            verify_current_release(
+                store, probe_url, expected_sha256=result.new_sha256,
+                expected_adult_fare=int(os.environ["MONITORING_EXPECTED_BUS_FARE_YEN"]),
+                now=datetime.now(timezone.utc),
+            )
+            record_outcome(
+                store, "success", active_sha256=result.new_sha256,
+                candidate_sha256=result.new_sha256 if result.status == "updated" else None,
+                reason=result.reason,
+            )
     except Exception as error:
+        if probe_url:
+            try:
+                active = _load_state_json(store)
+                is_rejection = isinstance(error, TokyoStaticCompatibilityError) and error.report is not None
+                record_outcome(
+                    store, "rejected" if is_rejection else "failed",
+                    active_sha256=active.data["sha256"] if active else None,
+                    candidate_sha256=(publish_result.new_sha256 if publish_result is not None
+                                      else getattr(error, "gtfs_candidate_sha256", None)),
+                    reason=error.details["reason"] if isinstance(error, ProbeFailure) else type(error).__name__,
+                )
+            except Exception as audit_error:
+                error.add_note(f"Could not persist the update outcome: {type(audit_error).__name__}")
+                logger.exception("GTFS update outcome could not be recorded")
         print(f"GTFS refresh failed: {error}", flush=True)
         raise
 

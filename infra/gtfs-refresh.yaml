@@ -30,6 +30,15 @@ Parameters:
     Type: String
     Default: ""
     Description: Existing SNS topic ARN for GTFS refresh failure alerts
+  MonitoringApiBaseUrl:
+    Type: String
+    Default: ""
+    AllowedPattern: '^$|^https://[a-z0-9]+\.lambda-url\.[a-z0-9-]+\.on\.aws/?$'
+    Description: Function URL base for verified post-publication checks
+  MonitoringExpectedBusFareYen:
+    Type: Number
+    Default: 210
+    MinValue: 1
 
 Conditions:
   HasAlertTopic: !Not [!Equals [!Ref AlertTopicArn, ""]]
@@ -109,6 +118,8 @@ Resources:
           GTFS_VERSION_PREFIX: !Ref VersionPrefix
           GTFS_COMPILED_PREFIX: !Ref CompiledPrefix
           API_FUNCTION_NAME: !Ref ApiFunctionName
+          MONITORING_API_BASE_URL: !Ref MonitoringApiBaseUrl
+          MONITORING_EXPECTED_BUS_FARE_YEN: !Ref MonitoringExpectedBusFareYen
 
   RefreshFailureAlarm:
     Type: AWS::CloudWatch::Alarm

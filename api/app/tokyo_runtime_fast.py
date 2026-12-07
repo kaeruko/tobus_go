@@ -103,5 +103,6 @@ def _initialize_lambda(app) -> None:
     app.state.realtime_provider = realtime_provider
     # Keep periodic maintenance outside the synchronous static data load.
     asyncio.create_task(fetch_realtime_data_loop(manager))
+    app.state.validated_gtfs_sha256 = assets.source_sha256
     app.state.loading_status = "ready"
     print(f"[INFO] Tokyo static data ready in {time.monotonic() - start_time:.2f}s")

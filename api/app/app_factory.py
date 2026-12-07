@@ -101,11 +101,10 @@ def create_app(mode: str) -> FastAPI:
         await startup(app, mode)
 
     @app.get("/warmup")
-    async def warmup() -> dict[str, str]:
-        # ASGI startup finishes before requests are served. Reaching this route
-        # therefore guarantees that this backend instance has completed its
-        # city runtime initialization without invoking Places or route search.
-        return {"status": "ready", "city": city}
+    async def warmup():
+        from .readiness import readiness_response
+
+        return readiness_response(app.state, warmup=True)
 
     for register in route_registrars:
         register(app)

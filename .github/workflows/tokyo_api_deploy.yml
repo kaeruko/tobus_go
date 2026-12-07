@@ -236,11 +236,18 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          response="$(curl --fail-with-body --silent --show-error \
+          expected="$(aws lambda get-function-configuration --region "$AWS_REGION" \
+            --function-name "$LAMBDA_FUNCTION" \
+            --query Environment.Variables.GTFS_DATA_VERSION --output text)"
+          [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
+          response="$(curl --fail --silent --show-error \
             --max-time 120 "$HEALTH_URL")"
-          jq -e '.ok == true and .status == "ready"' <<< "$response" >/dev/null || {
-            echo "::error::Tokyo API health response did not report ok=true and status=ready"
-            echo "$response"
-            exit 1
-          }
+          jq -e --arg expected "$expected" \
+            '.ok == true and .status == "ready" and .gtfs_sha256 == $expected' \
+            <<< "$response" >/dev/null
+          response="$(curl --fail --silent --show-error \
+            --max-time 30 "${HEALTH_URL%/healthz}/warmup")"
+          jq -e --arg expected "$expected" \
+            '.city == "tokyo" and .status == "ready" and .gtfs_sha256 == $expected' \
+            <<< "$response" >/dev/null
           echo "Tokyo production health check passed."

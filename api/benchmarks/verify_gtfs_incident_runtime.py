@@ -64,7 +64,8 @@ def probe_api(args, config, manifests):
         if args.candidate == "new":
             for index in range(2):
                 try:
-                    call("/warmup")
+                    # Non-readiness requests continue to surface startup failure.
+                    call("/autocomplete")
                 except LifespanFailure as error:
                     expected = ("already loaded from" if args.baseline and index == 1
                                 else "gtfs_only=6")

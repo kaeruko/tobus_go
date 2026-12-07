@@ -14,6 +14,7 @@ MODULES = (
     "tokyo_static_compatibility", "tokyo_timetable_choices",
     "toei_engine", "route_engine", "reviewed_walk_time", "walking_access",
     "tokyo_route_signatures", "tokyo_route_geometry",
+    "gtfs_observability", "production_health_probe",
 )
 
 

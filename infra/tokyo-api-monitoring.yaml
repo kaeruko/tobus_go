@@ -1,0 +1,397 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Tokyo API public readiness checks and GTFS monitoring
+
+Parameters:
+  ApiBaseUrl:
+    Type: String
+    AllowedPattern: '^https://[a-z0-9]+\.lambda-url\.[a-z0-9-]+\.on\.aws/?$'
+  ApiFunctionName:
+    Type: String
+    Default: toeigo-api
+  GtfsRefreshFunctionName:
+    Type: String
+    Default: toeigo-gtfs-refresh
+  DataBucketName:
+    Type: String
+  StateKey:
+    Type: String
+    Default: gtfs/toei/state.json
+  VersionPrefix:
+    Type: String
+    Default: gtfs/toei/versions
+  CodeS3Bucket:
+    Type: String
+  CodeS3Key:
+    Type: String
+  AlarmPrefix:
+    Type: String
+    Default: toeigo-prod
+    AllowedPattern: '[a-zA-Z0-9-]{1,40}'
+  NotificationEmail:
+    Type: String
+    Default: ""
+    NoEcho: true
+    AllowedPattern: '^$|^[^@\s]+@[^@\s]+\.[^@\s]+$'
+  EnableNotifications:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+  RunbookUrl:
+    Type: String
+    Default: https://github.com/kaeruko/tobus_go/blob/main/docs/tokyo-api-monitoring.md
+
+Conditions:
+  HasSubscription: !Not [!Equals [!Ref NotificationEmail, ""]]
+  SendNotifications: !Equals [!Ref EnableNotifications, "true"]
+
+Resources:
+  Alerts:
+    Type: AWS::SNS::Topic
+  EmailSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasSubscription
+    Properties:
+      TopicArn: !Ref Alerts
+      Protocol: email
+      Endpoint: !Ref NotificationEmail
+  CloudWatchTopicPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Properties:
+      Topics: [!Ref Alerts]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: cloudwatch.amazonaws.com}
+            Action: sns:Publish
+            Resource: !Ref Alerts
+            Condition:
+              StringEquals: {aws:SourceAccount: !Ref "AWS::AccountId"}
+              ArnLike:
+                aws:SourceArn: !Sub arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:${AlarmPrefix}-*
+
+  ProbeLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${AlarmPrefix}-monitor
+      RetentionInDays: 14
+  ProbeRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: MonitorAndNotify
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt ProbeLogGroup.Arn
+              - Effect: Allow
+                Action: cloudwatch:PutMetricData
+                Resource: "*"
+                Condition:
+                  StringEquals: {cloudwatch:namespace: !Sub "Toeigo/Monitoring/${AlarmPrefix}"}
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource:
+                  - !Sub arn:${AWS::Partition}:s3:::${DataBucketName}/${StateKey}
+                  - !Sub arn:${AWS::Partition}:s3:::${DataBucketName}/${VersionPrefix}/*.zip
+                  - !Sub arn:${AWS::Partition}:s3:::${DataBucketName}/gtfs/toei/monitoring/latest.json
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !Sub arn:${AWS::Partition}:s3:::${DataBucketName}
+                Condition:
+                  StringEquals: {s3:prefix: gtfs/toei/monitoring/latest.json}
+              - Effect: Allow
+                Action: sns:Publish
+                Resource: !Ref Alerts
+  MonitorFunction:
+    Type: AWS::Lambda::Function
+    DependsOn: ProbeLogGroup
+    Properties:
+      FunctionName: !Sub ${AlarmPrefix}-monitor
+      Runtime: python3.14
+      Handler: production_monitor.lambda_handler
+      Role: !GetAtt ProbeRole.Arn
+      MemorySize: 256
+      Timeout: 45
+      Code:
+        S3Bucket: !Ref CodeS3Bucket
+        S3Key: !Ref CodeS3Key
+      Environment:
+        Variables:
+          API_BASE_URL: !Ref ApiBaseUrl
+          GTFS_BUCKET: !Ref DataBucketName
+          GTFS_STATE_KEY: !Ref StateKey
+          GTFS_REFRESH_FUNCTION: !Ref GtfsRefreshFunctionName
+          ALARM_PREFIX: !Ref AlarmPrefix
+          MONITORING_METRIC_NAMESPACE: !Sub Toeigo/Monitoring/${AlarmPrefix}
+          ALERT_TOPIC: !Ref Alerts
+          RUNBOOK_URL: !Ref RunbookUrl
+  ProbeInvocationPolicy:
+    Type: AWS::Lambda::EventInvokeConfig
+    Properties:
+      FunctionName: !Ref MonitorFunction
+      Qualifier: "$LATEST"
+      MaximumEventAgeInSeconds: 60
+      MaximumRetryAttempts: 0
+
+  ProbeScheduleGroup:
+    Type: AWS::Scheduler::ScheduleGroup
+    Properties:
+      Name: !Sub ${AlarmPrefix}-monitors
+  SchedulerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: scheduler.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: {aws:SourceAccount: !Ref "AWS::AccountId"}
+              ArnEquals: {aws:SourceArn: !GetAtt ProbeScheduleGroup.Arn}
+      Policies:
+        - PolicyName: InvokeMonitor
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !GetAtt MonitorFunction.Arn
+  PublicApiProbeSchedule:
+    Type: AWS::Scheduler::Schedule
+    DependsOn: ProbeInvocationPolicy
+    Properties:
+      Name: !Sub ${AlarmPrefix}-api-probe
+      GroupName: !Ref ProbeScheduleGroup
+      ScheduleExpression: "cron(0/5 * * * ? *)"
+      FlexibleTimeWindow: {Mode: "OFF"}
+      Target:
+        Arn: !GetAtt MonitorFunction.Arn
+        RoleArn: !GetAtt SchedulerRole.Arn
+        Input: '{"check":"api","scheduled_time":"<aws.scheduler.scheduled-time>"}'
+        RetryPolicy: {MaximumEventAgeInSeconds: 60, MaximumRetryAttempts: 0}
+  DailyGtfsProbeSchedule:
+    Type: AWS::Scheduler::Schedule
+    DependsOn: ProbeInvocationPolicy
+    Properties:
+      Name: !Sub ${AlarmPrefix}-gtfs-coverage
+      GroupName: !Ref ProbeScheduleGroup
+      ScheduleExpression: "cron(30 5 * * ? *)"
+      ScheduleExpressionTimezone: Asia/Tokyo
+      FlexibleTimeWindow: {Mode: "OFF"}
+      Target:
+        Arn: !GetAtt MonitorFunction.Arn
+        RoleArn: !GetAtt SchedulerRole.Arn
+        Input: '{"check":"gtfs-coverage","scheduled_time":"<aws.scheduler.scheduled-time>"}'
+        RetryPolicy: {MaximumEventAgeInSeconds: 60, MaximumRetryAttempts: 0}
+
+  ApiProbeFailure:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub ${AlarmPrefix}-api-probe-failed
+      Namespace: !Sub Toeigo/Monitoring/${AlarmPrefix}
+      MetricName: ApiProbeFailure
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 3
+      DatapointsToAlarm: 2
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: ignore
+  ApiProbeMissing:
+    Type: AWS::CloudWatch::Alarm
+    DependsOn: CloudWatchTopicPolicy
+    Properties:
+      AlarmName: !Sub ${AlarmPrefix}-api-probe-missing
+      AlarmDescription: !Sub "API monitor stopped reporting. Monitor log group /aws/lambda/${AlarmPrefix}-monitor. Runbook ${RunbookUrl}"
+      Namespace: !Sub Toeigo/Monitoring/${AlarmPrefix}
+      MetricName: ApiProbeFailure
+      Statistic: SampleCount
+      Period: 300
+      EvaluationPeriods: 3
+      DatapointsToAlarm: 2
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      ActionsEnabled: !If [SendNotifications, true, false]
+      AlarmActions: [!Ref Alerts]
+      OKActions: [!Ref Alerts]
+  FunctionUrlServerErrors:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub ${AlarmPrefix}-function-url-5xx
+      Namespace: AWS/Lambda
+      MetricName: Url5xxCount
+      Dimensions:
+        - {Name: FunctionName, Value: !Ref ApiFunctionName}
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 3
+      DatapointsToAlarm: 2
+      Threshold: 3
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+  ApiAvailability:
+    Type: AWS::CloudWatch::CompositeAlarm
+    DependsOn: CloudWatchTopicPolicy
+    Properties:
+      AlarmName: !Sub ${AlarmPrefix}-api-availability
+      AlarmDescription: !Sub "Sustained API readiness failure or public 5xx. API log group /aws/lambda/${ApiFunctionName}. Runbook ${RunbookUrl}"
+      AlarmRule: !Sub 'ALARM("${ApiProbeFailure}") OR ALARM("${FunctionUrlServerErrors}")'
+      ActionsEnabled: !If [SendNotifications, true, false]
+      AlarmActions: [!Ref Alerts]
+      OKActions: [!Ref Alerts]
+  ApiStartupMetric:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${ApiFunctionName}
+      FilterPattern: '"Tokyo Lambda initialization failed:"'
+      MetricTransformations:
+        - MetricNamespace: !Sub Toeigo/Monitoring/${AlarmPrefix}
+          MetricName: ApiStartupFailures
+          MetricValue: "1"
+  ApiStartupFailures:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub ${AlarmPrefix}-api-startup-diagnostic
+      Namespace: !Sub Toeigo/Monitoring/${AlarmPrefix}
+      MetricName: ApiStartupFailures
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+  ApiLambdaErrors:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub ${AlarmPrefix}-api-lambda-errors-diagnostic
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - {Name: FunctionName, Value: !Ref ApiFunctionName}
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
+  GtfsCoverage:
+    Type: AWS::CloudWatch::Alarm
+    DependsOn: CloudWatchTopicPolicy
+    Properties:
+      AlarmName: !Sub ${AlarmPrefix}-gtfs-coverage
+      AlarmDescription: !Sub "Missing service within seven days, manifest mismatch, or missing daily check. Monitor log group /aws/lambda/${AlarmPrefix}-monitor. Runbook ${RunbookUrl}"
+      Namespace: !Sub Toeigo/Monitoring/${AlarmPrefix}
+      MetricName: GtfsCoverageFailure
+      Statistic: Maximum
+      Period: 86400
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: breaching
+      ActionsEnabled: !If [SendNotifications, true, false]
+      AlarmActions: [!Ref Alerts]
+      OKActions: [!Ref Alerts]
+  GtfsOutcomeMetric:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${GtfsRefreshFunctionName}
+      FilterPattern: '{ $.event = "gtfs_update_outcome" }'
+      MetricTransformations:
+        - MetricNamespace: !Sub Toeigo/Monitoring/${AlarmPrefix}
+          MetricName: GtfsUpdateOutcomeFailure
+          MetricValue: "$.failure"
+  GtfsRejectionMetric:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${GtfsRefreshFunctionName}
+      FilterPattern: '{ $.event = "gtfs_update_outcome" }'
+      MetricTransformations:
+        - MetricNamespace: !Sub Toeigo/Monitoring/${AlarmPrefix}
+          MetricName: GtfsConsecutiveRejections
+          MetricValue: "$.consecutive_rejections"
+  GtfsUpdateFailure:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub ${AlarmPrefix}-gtfs-update-failure
+      AlarmDescription: A handled refresh failure or a Lambda runtime failure
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: ignore
+      Metrics:
+        - Id: failure
+          Expression: "IF(FILL(runtime_errors, 0) > 0, 1, IF(FILL(outcomes, 0) > 0, reported_failure))"
+          ReturnData: true
+        - Id: runtime_errors
+          MetricStat:
+            Metric:
+              Namespace: AWS/Lambda
+              MetricName: Errors
+              Dimensions:
+                - {Name: FunctionName, Value: !Ref GtfsRefreshFunctionName}
+            Period: 300
+            Stat: Sum
+          ReturnData: false
+        - Id: outcomes
+          MetricStat:
+            Metric: {Namespace: !Sub "Toeigo/Monitoring/${AlarmPrefix}", MetricName: GtfsUpdateOutcomeFailure}
+            Period: 300
+            Stat: SampleCount
+          ReturnData: false
+        - Id: reported_failure
+          MetricStat:
+            Metric: {Namespace: !Sub "Toeigo/Monitoring/${AlarmPrefix}", MetricName: GtfsUpdateOutcomeFailure}
+            Period: 300
+            Stat: Maximum
+          ReturnData: false
+  GtfsConsecutiveRejections:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub ${AlarmPrefix}-gtfs-consecutive-rejections
+      Namespace: !Sub Toeigo/Monitoring/${AlarmPrefix}
+      MetricName: GtfsConsecutiveRejections
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 2
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: ignore
+  GtfsAlarmEventRule:
+    Type: AWS::Events::Rule
+    Properties:
+      State: !If [SendNotifications, ENABLED, DISABLED]
+      EventPattern:
+        source: [aws.cloudwatch]
+        detail-type: ["CloudWatch Alarm State Change"]
+        detail:
+          alarmName: [!Ref GtfsUpdateFailure, !Ref GtfsConsecutiveRejections]
+          state:
+            value: [ALARM, OK]
+      Targets:
+        - Id: format-gtfs-alarm
+          Arn: !GetAtt MonitorFunction.Arn
+  GtfsAlarmInvocationPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref MonitorFunction
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt GtfsAlarmEventRule.Arn
+
+Outputs:
+  AlertTopicArn:
+    Value: !Ref Alerts
+  ProbeFunctionName:
+    Value: !Ref MonitorFunction

@@ -1050,8 +1050,9 @@ def register_routes(app):
 
     @app.get("/healthz")
     async def healthz():
-        status = getattr(app.state, "loading_status", "unknown")
-        return {"ok": True, "status": status}
+        from .readiness import readiness_response
+
+        return readiness_response(app.state)
 
     @app.post("/route/experience")
     async def route_experience(

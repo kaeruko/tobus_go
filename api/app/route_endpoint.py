@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from fastapi import Header, HTTPException
+from fastapi import Header, HTTPException, Response
 from pydantic import BaseModel, StrictStr, StrictBool
 
 from fare_policy import decorate_route_result_with_fare
@@ -23,6 +23,7 @@ from route_engine import (
     normalize_route_preference,
     serialize_route_result,
 )
+from .readiness import GTFS_VERSION_HEADER, validated_gtfs_version
 
 
 _JST = ZoneInfo("Asia/Tokyo")
@@ -153,6 +154,7 @@ def register_route_endpoint(
 
     async def route_start(
         request: ApiRouteRequest,
+        response: Response,
         walk_display_capability: str | None = Header(default=None, alias="X-ToeiGo-Walk-Display"),
     ):
         if getattr(app.state, "loading_status", "starting") != "ready":
@@ -212,6 +214,9 @@ def register_route_endpoint(
             if (city_key == "tokyo" and temporary_walk_setting == "1"
                     and walk_display_capability != "nonblocking-v1"):
                 _temporarily_hide_transit_walk_geometry(payload)
+            version = validated_gtfs_version(app.state)
+            if version:
+                response.headers[GTFS_VERSION_HEADER] = version
             return payload
         except (
             RouteInputError,
