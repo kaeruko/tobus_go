@@ -66,3 +66,5 @@ CloudWatch・比較原本・チェックサム・Dockerログ・テストログ�
 3. 更新失敗はCloudFormationで任意のSNS通知を設定できる。API起動失敗には `Tokyo Lambda initialization failed` のログメトリクス、HTTP 5xxにはFunction URLの `Url5xxCount` を提案する。更新後の `/warmup` 監視で低トラフィック時もcold失敗を検知する。 [Lambda Function URL metrics](https://docs.aws.amazon.com/lambda/latest/dg/urls-monitoring.html)
 4. GTFS期限は、稼働中のcompiled stateから例外を含む直近21日の実運行便数を日別に検査し、無便日・想定外の減便・連続更新拒否を通知する案。calendarの名目終了日は2029年だが、現行の現場ダイヤがその日付まで正確であることは保証しない。将来日検査と通知の設定は未実施。
 5. 新GTFSを再公開するには、6区間を含むODPTグラフ更新と承認済みのグラフ・GTFS組み合わせが必要。今回の調査中のAWS本番操作は読み取りのみ。
+
+別途承認後の結果は [12月8日の本番反映記録](gtfs-deployment-2026-12-08.md) を参照。
