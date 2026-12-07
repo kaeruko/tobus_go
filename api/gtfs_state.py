@@ -20,6 +20,7 @@ from gtfs_loader import GtfsRepository
 GTFS_STATE_SCHEMA_VERSION = 2
 _COMPILED_STATE_SUFFIX = ".pkl.gz"
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+_PREBUILT_KEY_RE = re.compile(r"deployments/prebuilt/([0-9a-f]{64})/app_data\.pkl")
 _REQUIRED_PAYLOAD_KEYS = {
     "trips",
     "stop_times",
@@ -59,6 +60,11 @@ def sha256_file(path: str) -> str:
         for chunk in iter(lambda: file.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def prebuilt_key_sha256(key: str) -> str | None:
+    matched = _PREBUILT_KEY_RE.fullmatch(key)
+    return matched[1] if matched else None
 
 
 def _require_sha256(value: Any, field_name: str) -> str:
@@ -280,6 +286,7 @@ def load_compiled_state(
     path: str,
     *,
     expected_source_sha256: str,
+    expected_record_counts: Mapping[str, int] | None = None,
 ) -> None:
     try:
         with gzip.open(path, "rb") as compressed:
@@ -288,11 +295,25 @@ def load_compiled_state(
         raise CompiledGtfsStateError(
             f"Could not read compiled GTFS state from {path}"
         ) from error
+    if expected_record_counts is not None and (
+        not isinstance(state, Mapping) or state.get("record_counts") != expected_record_counts
+    ):
+        raise CompiledGtfsStateError("Compiled GTFS record counts do not match the manifest")
     hydrate_repository_state(
         repository,
         state,
         expected_source_sha256=expected_source_sha256,
     )
+
+
+def publish_compiled_repository(repository: GtfsRepository, staged: GtfsRepository) -> None:
+    if repository.is_loaded:
+        raise CompiledGtfsStateError(
+            f"GTFS repository {repository.feed_id!r} is already loaded from {repository.source_dir}"
+        )
+    if repository.feed_id != staged.feed_id or not staged.is_loaded:
+        raise CompiledGtfsStateError("Cannot publish an unloaded or different GTFS feed")
+    repository.__dict__ = vars(staged).copy()
 
 
 def _safe_zip_members(archive: zipfile.ZipFile) -> dict[str, zipfile.ZipInfo]:
@@ -365,7 +386,13 @@ def build_compiled_state_from_zip(
 def _load_manifest(s3, bucket_name: str, state_key: str) -> dict[str, Any]:
     try:
         response = s3.get_object(Bucket=bucket_name, Key=state_key)
-        raw = json.loads(response["Body"].read())
+        with response["Body"] as body:
+            payload = body.read()
+        if state_key.startswith("gtfs/toei/manifests/"):
+            expected_key = f"gtfs/toei/manifests/{hashlib.sha256(payload).hexdigest()}.json"
+            if state_key != expected_key:
+                raise CompiledGtfsStateError("Pinned GTFS manifest checksum mismatch")
+        raw = json.loads(payload)
     except Exception as error:
         raise CompiledGtfsStateError(
             f"Could not load GTFS state manifest from S3 key {state_key}"
@@ -390,6 +417,11 @@ def download_compiled_lambda_assets(data_dir: str = "/tmp/data") -> LambdaCompil
     s3 = boto3.client("s3")
     manifest = _load_manifest(s3, bucket_name, state_key)
     source_sha256 = _require_sha256(manifest.get("sha256"), "state.sha256")
+    expected_source_sha256 = os.getenv("GTFS_DATA_VERSION")
+    if expected_source_sha256 and expected_source_sha256 != source_sha256:
+        raise CompiledGtfsStateError(
+            f"GTFS manifest source mismatch: expected={expected_source_sha256}, actual={source_sha256}"
+        )
     compiled_key = manifest.get("compiled_state_key")
     if not isinstance(compiled_key, str) or not compiled_key:
         raise CompiledGtfsStateError(
@@ -423,6 +455,9 @@ def download_compiled_lambda_assets(data_dir: str = "/tmp/data") -> LambdaCompil
             raise CompiledGtfsStateError(
                 f"Could not download app_data.pkl from S3 key {prebuilt_key}"
             ) from error
+    graph_sha256 = prebuilt_key_sha256(prebuilt_key)
+    if graph_sha256 is not None and sha256_file(prebuilt_path) != graph_sha256:
+        raise CompiledGtfsStateError("Downloaded API graph checksum does not match its key")
 
     if not os.path.exists(compiled_state_path):
         print(f"[INFO] Downloading compiled GTFS state from S3 key {compiled_key}...")

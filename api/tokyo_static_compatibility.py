@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import pickle
 from dataclasses import asdict, dataclass
 from typing import Any, Mapping
 
@@ -16,6 +17,28 @@ RELEASE_MANIFEST_SCHEMA = "toei_bus_static_release/v1"
 
 class TokyoStaticCompatibilityError(RuntimeError):
     """The installed Tokyo static inputs cannot safely be used together."""
+
+    def __init__(self, message, *, report=None):
+        super().__init__(message)
+        self.report = report
+
+
+def load_tokyo_prebuilt(path):
+    try:
+        with open(path, "rb") as source:
+            data = pickle.load(source)
+    except Exception as error:
+        raise TokyoStaticCompatibilityError(
+            f"Could not load required Tokyo prebuilt data from {path}"
+        ) from error
+    if not isinstance(data, dict):
+        raise TokyoStaticCompatibilityError("Tokyo prebuilt data root must be a dictionary")
+    missing = [key for key in ("G", "TM") if key not in data]
+    if missing:
+        raise TokyoStaticCompatibilityError(
+            "Tokyo prebuilt data is missing required keys: " + ", ".join(missing)
+        )
+    return data
 
 
 @dataclass(frozen=True)
@@ -207,5 +230,6 @@ def validate_toei_bus_graph_gtfs(graph, manager, repository):
         f"graph_only={len(report.graph_only)} sample={sample(report.graph_only)!r} "
         f"gtfs_only={len(report.gtfs_only)} sample={sample(report.gtfs_only)!r} "
         f"unresolved_graph_edges={len(report.unresolved_graph_edges)} "
-        f"sample={sample(report.unresolved_graph_edges)!r}"
+        f"sample={sample(report.unresolved_graph_edges)!r}",
+        report=report,
     )

@@ -1,111 +1,107 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
-import pickle
 import time
 
-from gtfs_loader import gtfs_repo
-from gtfs_state import download_compiled_lambda_assets, load_compiled_state
+from gtfs_loader import GtfsRepository, gtfs_repo
+from gtfs_state import (
+    download_compiled_lambda_assets,
+    load_compiled_state,
+    publish_compiled_repository,
+)
 from toei_engine import SpatialIndex, ensure_train_run_metadata
 from tokyo_route_engine import TokyoRouteEngine
 from tokyo_osm_walk import loaded_network, network_required
-from tokyo_static_compatibility import validate_toei_bus_graph_gtfs
+from tokyo_static_compatibility import load_tokyo_prebuilt, validate_toei_bus_graph_gtfs
 from tokyo_time_bounds import prepare_static_time_index
 
-from .runtime import LAMBDA_TMP_DIR, fetch_realtime_data_loop
+from .runtime import LAMBDA_TMP_DIR, fetch_realtime_data_loop, refresh_realtime_bus_positions
 from .runtime import setup_on_startup as setup_legacy_on_startup
+from .services.tokyo_realtime_provider import TokyoRealtimeProvider
+
+
+logger = logging.getLogger(__name__)
 
 
 async def setup_on_startup(app, mode: str) -> None:
-    """Initialize Tokyo.
-
-    Local development keeps the existing raw-data path. Lambda startup uses the
-    prebuilt graph/timetable pickle plus the versioned compiled GTFS state. Any
-    missing or mismatched compiled artifact is fatal; it never falls back to the
-    expensive CSV parser.
-    """
     if mode != "lambda":
         await setup_legacy_on_startup(app, mode)
         if getattr(app.state, "route_engine", None) is None:
             app.state.route_engine = TokyoRouteEngine(app)
+        app.state.realtime_provider = TokyoRealtimeProvider(
+            app.state.TM, refresh_realtime_bus_positions
+        )
         return
 
-    if (
-        getattr(app.state, "loading_status", None) == "ready"
-        and getattr(app.state, "G", None) is not None
-        and getattr(app.state, "TM", None) is not None
-    ):
-        if getattr(app.state, "route_engine", None) is None:
-            app.state.route_engine = TokyoRouteEngine(app)
-        print("[INFO] Tokyo Lambda runtime already initialized; reusing cached data.")
+    status = getattr(app.state, "loading_status", None)
+    if status == "ready":
         return
+    if status == "failed":
+        error, first_traceback = app.state.startup_failure
+        raise error.with_traceback(first_traceback)
+    if status == "starting":
+        raise RuntimeError("Tokyo Lambda initialization is already in progress")
 
-    start_time = time.time()
     app.state.loading_status = "starting"
+    app.state.gtfs_source_sha256 = os.getenv("GTFS_DATA_VERSION")
+    try:
+        _initialize_lambda(app)
+    except Exception as error:
+        app.state.startup_failure = (error, error.__traceback__)
+        app.state.loading_status = "failed"
+        logger.exception(
+            "Tokyo Lambda initialization failed: gtfs_source_sha256=%s",
+            app.state.gtfs_source_sha256,
+        )
+        raise
 
+
+def _initialize_lambda(app) -> None:
+    start_time = time.monotonic()
     data_dir = os.getenv("DATA_DIR", LAMBDA_TMP_DIR)
     os.environ["DATA_DIR"] = data_dir
     assets = download_compiled_lambda_assets(data_dir)
+    app.state.gtfs_source_sha256 = assets.source_sha256
 
     print(f"[INFO] Loading prebuilt data from {assets.prebuilt_path}...")
-    try:
-        with open(assets.prebuilt_path, "rb") as file:
-            data = pickle.load(file)
-    except Exception as error:
-        raise RuntimeError(
-            f"Could not load required Tokyo prebuilt data from {assets.prebuilt_path}"
-        ) from error
-
-    if not isinstance(data, dict):
-        raise RuntimeError("Tokyo prebuilt data root must be a dictionary")
-    missing = [key for key in ("G", "TM") if key not in data]
-    if missing:
-        raise RuntimeError(
-            "Tokyo prebuilt data is missing required keys: " + ", ".join(missing)
-        )
-
-    loaded_network(data["G"], required=network_required())
-    app.state.G = data["G"]
-    app.state.TM = data["TM"]
+    data = load_tokyo_prebuilt(assets.prebuilt_path)
+    graph, manager = data["G"], data["TM"]
+    loaded_network(graph, required=network_required())
     ensure_train_run_metadata(
-        app.state.TM,
+        manager,
         os.getenv("TRAIN_TBL", os.path.join(data_dir, "odpt_TrainTimetable.json")),
     )
-    app.state.SI = data.get("SI")
-    app.state.WALK_RAD = data.get("WALK_RAD", 300)
+    spatial_index = data.get("SI")
+    if spatial_index is None:
+        spatial_index = SpatialIndex(graph)
 
-    if app.state.SI is None:
-        app.state.SI = SpatialIndex(app.state.G)
-
-    print(
-        "[INFO] Loading compiled GTFS state from "
-        f"{assets.compiled_state_path}..."
-    )
+    print(f"[INFO] Loading compiled GTFS state from {assets.compiled_state_path}...")
+    staged = GtfsRepository(gtfs_repo.feed_id)
     load_compiled_state(
-        gtfs_repo,
+        staged,
         assets.compiled_state_path,
         expected_source_sha256=assets.source_sha256,
     )
-
-    compatibility = validate_toei_bus_graph_gtfs(
-        app.state.G, app.state.TM, gtfs_repo
-    )
+    compatibility = validate_toei_bus_graph_gtfs(graph, manager, staged)
     print(
         "[INFO] Toei Bus ODPT/GTFS topology validated: "
         f"adjacencies={compatibility.graph_adjacencies}"
     )
 
-    # Reuse interval minima in every query, including frozen Realtime copies.
-    # Destination-specific reverse bounds remain query-local.
-    prepare_static_time_index(app.state.TM, gtfs_repo)
+    prepare_static_time_index(manager, staged)
+    route_engine = TokyoRouteEngine(app)
+    realtime_provider = TokyoRealtimeProvider(manager, refresh_realtime_bus_positions)
 
-    print(f"[INFO] Tokyo static data ready in {time.time() - start_time:.2f}s")
-
-    # Do not block startup on GTFS-Realtime. /bus/location already refreshes
-    # through TokyoRealtimeProvider on demand. Keep the existing periodic task as
-    # best-effort warm-runtime maintenance without making /warmup wait for it.
-    asyncio.create_task(fetch_realtime_data_loop(app.state.TM))
-
-    app.state.route_engine = TokyoRouteEngine(app)
+    publish_compiled_repository(gtfs_repo, staged)
+    app.state.G = graph
+    app.state.TM = manager
+    app.state.SI = spatial_index
+    app.state.WALK_RAD = data.get("WALK_RAD", 300)
+    app.state.route_engine = route_engine
+    app.state.realtime_provider = realtime_provider
+    # Keep periodic maintenance outside the synchronous static data load.
+    asyncio.create_task(fetch_realtime_data_loop(manager))
     app.state.loading_status = "ready"
+    print(f"[INFO] Tokyo static data ready in {time.monotonic() - start_time:.2f}s")

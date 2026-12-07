@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import shutil
 import tempfile
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from typing import Any
 
@@ -18,15 +20,24 @@ from gtfs_refresh import (
     RefreshState,
     S3GtfsStore,
     UrllibDownloader,
-    advance_api_gtfs_version,
     build_authenticated_source_url,
+    s3_body_sha256,
+    s3_sha256_checksum,
     validate_gtfs_zip,
 )
+from gtfs_loader import GtfsRepository
 from gtfs_state import (
     GTFS_STATE_SCHEMA_VERSION,
     CompiledGtfsArtifact,
     build_compiled_state_from_zip,
+    load_compiled_state,
+    prebuilt_key_sha256,
     sha256_file,
+)
+from tokyo_static_compatibility import (
+    TokyoStaticCompatibilityError,
+    load_tokyo_prebuilt,
+    validate_toei_bus_graph_gtfs,
 )
 
 
@@ -40,7 +51,14 @@ def _error_code(error: Exception) -> str | None:
     return response.get("Error", {}).get("Code")
 
 
-def _load_state_json(store: S3GtfsStore) -> dict[str, Any] | None:
+@dataclass(frozen=True)
+class ActiveManifest:
+    data: dict[str, Any]
+    payload: bytes
+    etag: str
+
+
+def _load_state_json(store: S3GtfsStore) -> ActiveManifest | None:
     try:
         response = store.s3.get_object(
             Bucket=store.bucket_name,
@@ -52,15 +70,17 @@ def _load_state_json(store: S3GtfsStore) -> dict[str, Any] | None:
         raise GtfsRefreshError("Could not read GTFS state from S3") from error
 
     try:
-        raw = json.loads(response["Body"].read())
+        with response["Body"] as body:
+            payload = body.read()
+        raw = json.loads(payload)
     except Exception as error:
         raise GtfsRefreshError("GTFS state JSON is invalid") from error
     if not isinstance(raw, dict):
         raise GtfsRefreshError("GTFS state JSON must be an object")
 
     # Reuse the existing strict validation for the authoritative raw GTFS fields.
-    RefreshState.from_json(json.dumps(raw))
-    return raw
+    RefreshState.from_json(payload)
+    return ActiveManifest(raw, payload, response["ETag"])
 
 
 def _compiled_pointer_is_current(state: dict[str, Any]) -> bool:
@@ -80,27 +100,10 @@ def _store_compiled_state(
     *,
     compiled_prefix: str,
 ) -> str:
-    object_key = f"{compiled_prefix.strip('/')}/v{artifact.schema_version}/{artifact.source_sha256}.pkl.gz"
-    try:
-        response = store.s3.head_object(
-            Bucket=store.bucket_name,
-            Key=object_key,
-        )
-    except Exception as error:
-        if _error_code(error) not in {"NoSuchKey", "404", "NotFound"}:
-            raise GtfsRefreshError("Could not inspect compiled GTFS state in S3") from error
-    else:
-        metadata = response.get("Metadata", {}) if isinstance(response, dict) else {}
-        if (
-            metadata.get("sha256") != artifact.sha256
-            or metadata.get("source-sha256") != artifact.source_sha256
-            or metadata.get("schema-version") != str(artifact.schema_version)
-        ):
-            raise GtfsRefreshError(
-                f"Existing compiled GTFS object metadata does not match: {object_key}"
-            )
-        return object_key
-
+    object_key = (
+        f"{compiled_prefix.strip('/')}/v{artifact.schema_version}/"
+        f"{artifact.source_sha256}/{artifact.sha256}.pkl.gz"
+    )
     try:
         with open(artifact.path, "rb") as body:
             store.s3.put_object(
@@ -108,6 +111,8 @@ def _store_compiled_state(
                 Key=object_key,
                 Body=body,
                 ContentType="application/gzip",
+                IfNoneMatch="*",
+                ChecksumSHA256=s3_sha256_checksum(artifact.sha256),
                 Metadata={
                     "sha256": artifact.sha256,
                     "source-sha256": artifact.source_sha256,
@@ -115,17 +120,32 @@ def _store_compiled_state(
                 },
             )
     except Exception as error:
-        raise GtfsRefreshError("Could not upload compiled GTFS state to S3") from error
+        if _error_code(error) not in {"412", "PreconditionFailed"}:
+            raise GtfsRefreshError("Could not upload compiled GTFS state to S3") from error
+        response = store.s3.get_object(
+            Bucket=store.bucket_name,
+            Key=object_key,
+        )
+        metadata = response.get("Metadata", {})
+        actual_sha256 = s3_body_sha256(response)
+        if (
+            metadata.get("sha256") != artifact.sha256
+            or metadata.get("source-sha256") != artifact.source_sha256
+            or metadata.get("schema-version") != str(artifact.schema_version)
+            or actual_sha256 != artifact.sha256
+        ):
+            raise GtfsRefreshError(
+                f"Existing compiled GTFS object metadata does not match: {object_key}"
+            ) from error
     return object_key
 
 
-def _save_extended_state(
-    store: S3GtfsStore,
+def _extended_state(
     *,
     base_state: dict[str, Any],
     artifact: CompiledGtfsArtifact,
     compiled_state_key: str,
-) -> None:
+) -> dict[str, Any]:
     state = dict(base_state)
     state.update(
         {
@@ -135,19 +155,129 @@ def _save_extended_state(
             "compiled_state_record_counts": artifact.record_counts,
         }
     )
-    payload = (
-        json.dumps(state, ensure_ascii=False, sort_keys=True) + "\n"
-    ).encode("utf-8")
-    try:
-        store.s3.put_object(
-            Bucket=store.bucket_name,
-            Key=store.state_key,
-            Body=payload,
-            ContentType="application/json",
-            CacheControl="no-cache",
+    return state
+
+
+def _json_bytes(data: dict) -> bytes:
+    return (json.dumps(data, ensure_ascii=False, sort_keys=True) + "\n").encode("utf-8")
+
+
+class GraphCheckedPublication:
+    """Pin each Lambda environment to a validated immutable GTFS manifest."""
+
+    def __init__(self, store, lambda_client, function_name, active):
+        self.store = store
+        self.client = lambda_client
+        self.function_name = function_name
+        self.active = active
+        if not function_name or active is None:
+            raise GtfsRefreshError("Initialize the canonical and API GTFS manifests before refresh")
+        config = self._configuration()
+        self.revision = config["RevisionId"]
+        self.variables = dict(config["Environment"]["Variables"])
+        self.graph_key = self.variables.get("S3_PREBUILT_KEY", "")
+        self.graph_sha256 = prebuilt_key_sha256(self.graph_key)
+        if not self.graph_sha256 or self.variables.get("S3_BUCKET_NAME") != self.store.bucket_name:
+            raise GtfsRefreshError("API Lambda must use a content-addressed graph in the data bucket")
+        if (
+            self.variables.get("GTFS_DATA_VERSION") != active.data["sha256"]
+            or self.variables.get("S3_GTFS_STATE_KEY") != self._snapshot_key(active.payload)
+        ):
+            raise GtfsRefreshError("API GTFS pin and canonical manifest diverged; reconcile before refresh")
+        snapshot = self._get(self._snapshot_key(active.payload))
+        if s3_body_sha256(snapshot) != hashlib.sha256(active.payload).hexdigest():
+            raise GtfsRefreshError("Pinned API GTFS manifest checksum mismatch")
+
+    def _configuration(self):
+        config = self.client.get_function_configuration(FunctionName=self.function_name)
+        if config.get("State") != "Active" or config.get("LastUpdateStatus") != "Successful":
+            raise GtfsRefreshError("API Lambda configuration is not stable")
+        return config
+
+    def _get(self, key):
+        return self.store.s3.get_object(Bucket=self.store.bucket_name, Key=key)
+
+    def _snapshot_key(self, payload):
+        return f"gtfs/toei/manifests/{hashlib.sha256(payload).hexdigest()}.json"
+
+    def _put_immutable(self, key, payload):
+        try:
+            self.store.s3.put_object(
+                Bucket=self.store.bucket_name, Key=key, Body=payload,
+                ContentType="application/json", IfNoneMatch="*",
+            )
+        except Exception as error:
+            if _error_code(error) not in {"412", "PreconditionFailed"}:
+                raise
+            if s3_body_sha256(self._get(key)) != hashlib.sha256(payload).hexdigest():
+                raise GtfsRefreshError(f"Immutable GTFS object checksum mismatch: {key}") from error
+
+    def publish(self, state, artifact):
+        repository = GtfsRepository("toei_bus")
+        if sha256_file(artifact.path) != state["compiled_state_sha256"]:
+            raise GtfsRefreshError("Candidate compiled GTFS file checksum mismatch")
+        load_compiled_state(
+            repository, artifact.path, expected_source_sha256=state["sha256"],
+            expected_record_counts=state["compiled_state_record_counts"],
         )
-    except Exception as error:
-        raise GtfsRefreshError("Could not switch the active GTFS state in S3") from error
+        with tempfile.TemporaryDirectory(prefix="toei-graph-validation-") as directory:
+            graph_path = os.path.join(directory, "app_data.pkl")
+            response = self._get(self.graph_key)
+            with response["Body"] as body, open(graph_path, "wb") as output:
+                shutil.copyfileobj(body, output)
+            if sha256_file(graph_path) != self.graph_sha256:
+                raise GtfsRefreshError("API graph checksum does not match its content-addressed key")
+            data = load_tokyo_prebuilt(graph_path)
+            try:
+                validate_toei_bus_graph_gtfs(data["G"], data["TM"], repository)
+            except TokyoStaticCompatibilityError as error:
+                diagnostic = _json_bytes({
+                    "candidate": state,
+                    "graph_sha256": self.graph_sha256,
+                    "error": str(error),
+                    "topology": error.report.to_dict() if error.report is not None else None,
+                })
+                key = f"gtfs/toei/rejected/{state['sha256']}/{hashlib.sha256(diagnostic).hexdigest()}.json"
+                self._put_immutable(key, diagnostic)
+                print(f"GTFS candidate rejected: diagnostics={key}", flush=True)
+                raise
+        self._activate(state, response["ETag"])
+
+    def _activate(self, state, graph_etag):
+        payload = _json_bytes(state)
+        snapshot_key = self._snapshot_key(payload)
+        self._put_immutable(snapshot_key, payload)
+        config = self._configuration()
+        if config["RevisionId"] != self.revision:
+            raise GtfsRefreshError("API Lambda configuration changed during GTFS validation")
+        self.store.s3.head_object(
+            Bucket=self.store.bucket_name, Key=self.graph_key, IfMatch=graph_etag
+        )
+        self.store.s3.head_object(
+            Bucket=self.store.bucket_name, Key=self.store.state_key, IfMatch=self.active.etag
+        )
+        variables = dict(self.variables, GTFS_DATA_VERSION=state["sha256"],
+                         S3_GTFS_STATE_KEY=snapshot_key)
+        try:
+            self.client.update_function_configuration(
+                FunctionName=self.function_name, RevisionId=self.revision,
+                Environment={"Variables": variables},
+            )
+            self.client.get_waiter("function_updated").wait(
+                FunctionName=self.function_name, WaiterConfig={"Delay": 2, "MaxAttempts": 15}
+            )
+            if self._configuration()["Environment"]["Variables"] != variables:
+                raise GtfsRefreshError("API Lambda settings changed during GTFS activation")
+            self.store.s3.put_object(
+                Bucket=self.store.bucket_name, Key=self.store.state_key, Body=payload,
+                ContentType="application/json", CacheControl="no-cache", IfMatch=self.active.etag,
+            )
+        except Exception as error:
+            raise GtfsRefreshError(
+                f"GTFS activation incomplete: graph={self.graph_sha256} "
+                f"previous={self._snapshot_key(self.active.payload)} candidate={snapshot_key}; "
+                "verify API and canonical pins before retrying"
+            ) from error
 
 
 def _compile_and_publish(
@@ -157,6 +287,7 @@ def _compile_and_publish(
     source_sha256: str,
     base_state: dict[str, Any],
     compiled_prefix: str,
+    publication: GraphCheckedPublication,
 ) -> CompiledGtfsArtifact:
     compiled_path = os.path.join(
         tempfile.gettempdir(),
@@ -173,12 +304,12 @@ def _compile_and_publish(
             artifact,
             compiled_prefix=compiled_prefix,
         )
-        _save_extended_state(
-            store,
+        state = _extended_state(
             base_state=base_state,
             artifact=artifact,
             compiled_state_key=compiled_key,
         )
+        publication.publish(state, artifact)
         return artifact
     finally:
         try:
@@ -192,6 +323,7 @@ def _backfill_compiled_state(
     previous: dict[str, Any],
     *,
     compiled_prefix: str,
+    publication: GraphCheckedPublication,
 ) -> RefreshResult:
     previous_state = RefreshState.from_json(json.dumps(previous))
     with tempfile.NamedTemporaryFile(
@@ -223,6 +355,7 @@ def _backfill_compiled_state(
             source_sha256=previous_state.sha256,
             base_state=previous,
             compiled_prefix=compiled_prefix,
+            publication=publication,
         )
         return RefreshResult(
             status="updated",
@@ -243,11 +376,15 @@ def refresh_gtfs_with_compiled_state(
     downloader,
     store: S3GtfsStore,
     request_url: str,
+    lambda_client,
+    api_function_name: str,
     source_url: str = DEFAULT_SOURCE_URL,
     compiled_prefix: str = DEFAULT_COMPILED_PREFIX,
     now: datetime | None = None,
 ) -> RefreshResult:
-    previous_raw = _load_state_json(store)
+    active = _load_state_json(store)
+    publication = GraphCheckedPublication(store, lambda_client, api_function_name, active)
+    previous_raw = active.data
 
     # Migration is explicit and atomic: derive the compiled artifact from the
     # already-authoritative immutable ZIP, then add its pointer to state.json.
@@ -256,17 +393,14 @@ def refresh_gtfs_with_compiled_state(
             store,
             previous_raw,
             compiled_prefix=compiled_prefix,
+            publication=publication,
         )
 
-    previous = (
-        RefreshState.from_json(json.dumps(previous_raw))
-        if previous_raw is not None
-        else None
-    )
+    previous = RefreshState.from_json(active.payload)
     conditional_headers: dict[str, str] = {}
-    if previous and previous.etag:
+    if previous.etag:
         conditional_headers["If-None-Match"] = previous.etag
-    if previous and previous.last_modified:
+    if previous.last_modified:
         conditional_headers["If-Modified-Since"] = previous.last_modified
 
     with tempfile.NamedTemporaryFile(
@@ -283,8 +417,6 @@ def refresh_gtfs_with_compiled_state(
             source_path,
         )
         if downloaded.status_code == 304:
-            if previous is None:
-                raise GtfsDownloadError("GTFS source returned 304 without existing state")
             return RefreshResult(
                 status="unchanged",
                 reason="http_304",
@@ -296,7 +428,7 @@ def refresh_gtfs_with_compiled_state(
             raise GtfsDownloadError(
                 f"Unexpected GTFS download result: {downloaded.status_code}"
             )
-        if previous and downloaded.sha256 == previous.sha256:
+        if downloaded.sha256 == previous.sha256:
             return RefreshResult(
                 status="unchanged",
                 reason="same_sha256",
@@ -306,6 +438,8 @@ def refresh_gtfs_with_compiled_state(
             )
 
         validate_gtfs_zip(source_path)
+        if sha256_file(source_path) != downloaded.sha256:
+            raise GtfsRefreshError("Downloaded GTFS ZIP checksum mismatch")
         object_key = store.store_version(source_path, downloaded.sha256)
         timestamp = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
         next_state = RefreshState(
@@ -326,11 +460,12 @@ def refresh_gtfs_with_compiled_state(
             source_sha256=downloaded.sha256,
             base_state=base_state,
             compiled_prefix=compiled_prefix,
+            publication=publication,
         )
         return RefreshResult(
             status="updated",
             reason="sha256_changed",
-            old_sha256=previous.sha256 if previous else None,
+            old_sha256=previous.sha256,
             new_sha256=downloaded.sha256,
             object_key=object_key,
         )
@@ -342,6 +477,8 @@ def refresh_gtfs_with_compiled_state(
 
 
 def lambda_handler(event, context):
+    import boto3
+
     del event, context
     source_url = os.getenv("GTFS_SOURCE_URL", DEFAULT_SOURCE_URL)
     request_url = build_authenticated_source_url(
@@ -359,14 +496,12 @@ def lambda_handler(event, context):
             store=store,
             request_url=request_url,
             source_url=source_url,
+            lambda_client=boto3.client("lambda"),
+            api_function_name=os.getenv("API_FUNCTION_NAME", ""),
             compiled_prefix=os.getenv(
                 "GTFS_COMPILED_PREFIX",
                 DEFAULT_COMPILED_PREFIX,
             ),
-        )
-        api_version_changed = advance_api_gtfs_version(
-            os.getenv("API_FUNCTION_NAME", ""),
-            result.new_sha256 or "",
         )
     except Exception as error:
         print(f"GTFS refresh failed: {error}", flush=True)
@@ -381,10 +516,5 @@ def lambda_handler(event, context):
         )
     else:
         print("GTFS unchanged", flush=True)
-    if api_version_changed:
-        print(
-            f"API GTFS version advanced: {result.new_sha256}",
-            flush=True,
-        )
     return asdict(result)
 

@@ -1,0 +1,4 @@
+boto3==1.43.68
+networkx==3.4.2
+gtfs-realtime-bindings==2.2.0
+protobuf==7.35.1

@@ -99,14 +99,6 @@ def create_app(mode: str) -> FastAPI:
     @app.on_event("startup")
     async def _startup() -> None:
         await startup(app, mode)
-        if city == "tokyo":
-            from .runtime import refresh_realtime_bus_positions
-            from .services.tokyo_realtime_provider import TokyoRealtimeProvider
-
-            app.state.realtime_provider = TokyoRealtimeProvider(
-                app.state.TM,
-                refresh_realtime_bus_positions,
-            )
 
     @app.get("/warmup")
     async def warmup() -> dict[str, str]:

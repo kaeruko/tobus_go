@@ -1,175 +1,41 @@
 # 都営バスGTFSの週次更新
 
-> **トポロジー整合性:** GTFSの停車順が変わる更新は、既存の
-> `app_data.pkl` と組み合わせて公開しないでください。ODPT基本グラフの更新、
-> 双方向整合性ゲート、再ビルド手順は
-> [都営バス静的トポロジー更新](toei-bus-static-release.md)を参照してください。
+更新Lambdaは公式ODPTのZIPを条件付きGETし、ZIPとcompiled state v2を検証する。本番と同じハッシュの `app_data.pkl` に対し、路線ID・停留所ID・方向付き隣接区間を双方向に照合する。停車順を変える更新では、[都営バス静的トポロジー更新](toei-bus-static-release.md)の手順でグラフ側も更新する。
 
-公式ODPTのGTFS ZIPを条件付きGETし、ZIP全体を検証してから既存S3バケットへ保存します。バージョンZIPは不変オブジェクトとして保存します。
+## 保存先と公開順序
 
-Tokyo APIのcold startでは81MB前後の `stop_times.txt` を毎回CSV parseしないよう、更新Lambdaが同じGTFSからversion付きの `gtfs_state.pkl.gz` も生成します。raw ZIPとcompiled stateの両方を保存・検証した後、最後に `state.json` を置き換えることで現在版を原子的に切り替えます。
+- raw ZIPは `gtfs/toei/versions/<source-sha256>.zip`、新規のcompiled stateは `gtfs/toei/compiled/v2/<source-sha256>/<compiled-sha256>.pkl.gz` に条件付きで保存する。既存オブジェクトを再利用する前に実データのSHA-256を照合する。旧形式のcompiledキーは既存manifestから引き続き読み込める。
+- 不整合候補はrawとcompiledを保全し、`gtfs/toei/rejected/<source-sha256>/` に全差分と検証対象のグラフSHA-256を記録してLambdaを失敗させる。
+- APIの `S3_GTFS_STATE_KEY` は `gtfs/toei/manifests/<manifest-sha256>.json` を指す。manifestのバイト列はハッシュで固定し、公開後も旧manifestを復旧用に保全する。
+- グラフのSHA-256とS3 ETag、APIの設定リビジョン、`state.json` のETagを照合する。APIのmanifestキーと `GTFS_DATA_VERSION` をリビジョン付きの単一リクエストで更新し、更新完了を確認してから、`state.json` を条件付きで更新する。`state.json` は次回更新の比較元として使用する。
+- 週次起動時にAPIのピンと `state.json` が食い違う場合は処理を停止する。更新Lambdaは同時実行数を1に制限する。手動のグラフ切り替え、デプロイ、復旧処理は週次更新と重ねない。
 
-## ローカル確認
+S3の条件付き書き込みとLambdaの設定リビジョンの仕様。 [S3 conditional writes](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html) [Lambda UpdateFunctionConfiguration](https://docs.aws.amazon.com/lambda/latest/api/API_UpdateFunctionConfiguration.html)
 
-`api/.env` に `ODPT_API_TOKEN` が設定されている環境で、リポジトリのルートから実行します。
+## パッケージのビルド
 
-```powershell
-.\api\.venv\Scripts\python.exe scripts\refresh_toei_gtfs.py
-```
-
-初回は `api/data/gtfs-refresh/versions/<sha256>.zip` と `state.json` を作成します。同じデータで再実行すると、ODPTが対応している場合はHTTP 304で終了します。
-
-API/compiled-state関連のテストは外部サーバーへアクセスせず、HTTP応答と保存先を差し替えて実行します。
+リポジトリのルートで実行する。既存のPython 3.14・x86_64・2048 MB・180秒・一時領域512 MBを使用する。デプロイする成果物のSHA-256を保全する。
 
 ```powershell
-Set-Location api
-.\.venv\Scripts\python.exe -m unittest `
-  tests.test_gtfs_refresh `
-  tests.test_gtfs_refresh_compiled `
-  tests.test_gtfs_state `
-  tests.test_lambda_data_download `
-  tests.test_tokyo_runtime_fast `
-  tests.test_day_type -v
+$repo = (Get-Location).Path
+$out = "$repo/.automation/gtfs-refresh-package"
+New-Item -ItemType Directory -Force $out | Out-Null
+docker run --rm --platform linux/amd64 `
+  --mount "type=bind,source=$repo,target=/src,readonly" `
+  --mount "type=bind,source=$out,target=/out" `
+  --entrypoint /var/lang/bin/python3.14 public.ecr.aws/lambda/python:3.14 `
+  /src/scripts/build_gtfs_refresh_package.py --api /src/api --output /out/gtfs-refresh.zip
+if ($LASTEXITCODE) { throw "Refresh package build failed" }
+Get-FileHash "$out/gtfs-refresh.zip" -Algorithm SHA256
 ```
 
-## AWSデプロイ
+更新ロールには交通グラフへの `s3:GetObject` と、GTFSプレフィックスへの既存の読み書き権限が必要。API実行ロールで新しいmanifestプレフィックスを読めることも確認する。CloudFormationの `AlertTopicArn` に既存のSNSトピックを設定すると、更新失敗が通知される。ODPTトークン更新は既存の `scripts/rotate_odpt_token.ps1` を使う。
 
-更新Lambdaは標準ライブラリとLambda組み込みのboto3だけを使います。compiled state生成には既存の `GtfsRepository` をそのまま使うため、デプロイZIPには次の4ファイルを含めます。
+## 移行と復旧
 
-- `api/gtfs_refresh.py`
-- `api/gtfs_refresh_compiled.py`
-- `api/gtfs_state.py`
-- `api/gtfs_loader.py`
+1. 非本番でAPIのcold/warm起動、更新の拒否と成功、承認対象のパッケージと権限を確認する。
+2. 承認後、稼働中の `state.json` のバイト列、ZIP、compiled state v2、グラフを照合する。manifestのSHA-256をキーに `If-None-Match: *` で保存する。APIを同じ旧GTFSのmanifestキーとハッシュでピン留めし、cold/warm起動を確認する。初期構築でも、週次更新を有効にする前に稼働版のピンを作る。
+3. 更新Lambdaと必要な通知設定を反映する。週次更新の実行前に、同じ旧GTFSを参照していることを確認する。
+4. APIの設定更新と `state.json` 更新の間に失敗したら、ログに残った旧・候補キーと現状を照合する。APIが旧ピンなら `state.json` の旧版を検証する。APIが検証済み候補を正常に参照している場合は承認のうえで `state.json` を条件付きで追従させる。旧版へ戻す場合は、グラフとの整合性を再検証し、旧manifestキーと旧GTFSハッシュを同じAPI設定更新で指定する。APIと `state.json` の一致とcold/warm起動を確認してから再実行する。
 
-```powershell
-$region = "us-west-2"
-$bucket = "toeigo"
-$artifactDir = "api/build/gtfs-refresh"
-$zipPath = "$artifactDir/gtfs-refresh.zip"
-
-New-Item -ItemType Directory -Force $artifactDir | Out-Null
-Copy-Item api/gtfs_refresh.py "$artifactDir/gtfs_refresh.py" -Force
-Copy-Item api/gtfs_refresh_compiled.py "$artifactDir/gtfs_refresh_compiled.py" -Force
-Copy-Item api/gtfs_state.py "$artifactDir/gtfs_state.py" -Force
-Copy-Item api/gtfs_loader.py "$artifactDir/gtfs_loader.py" -Force
-
-if (Test-Path $zipPath) {
-  Remove-Item $zipPath -Force
-}
-Compress-Archive -Path "$artifactDir/*.py" -DestinationPath $zipPath
-$hash = (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
-$codeKey = "deployments/gtfs-refresh/$hash.zip"
-
-aws s3 cp $zipPath "s3://$bucket/$codeKey" --region $region
-aws cloudformation deploy `
-  --region $region `
-  --stack-name toeigo-gtfs-refresh `
-  --template-file infra/gtfs-refresh.yaml `
-  --capabilities CAPABILITY_IAM `
-  --parameter-overrides `
-    CodeS3Bucket=$bucket `
-    CodeS3Key=$codeKey `
-    DataBucketName=$bucket `
-    OdptApiToken=$env:ODPT_API_TOKEN
-```
-
-compiled state生成ではGTFSを一度だけメモリ上へparseするため、refresh Lambdaは2048MBです。週1回の実行だけで、Tokyo APIの常時メモリ設定は変更しません。
-
-## compiled state導入時の順序
-
-既存の `state.json` にはcompiled stateへのpointerがないため、APIを先に更新しないでください。新しいTokyo APIはcompiled stateがない場合にraw CSVへ暗黙fallbackせず、起動を停止します。
-
-まずrefresh Lambdaを上記CloudFormationで更新し、1回手動実行します。
-
-```powershell
-aws lambda invoke `
-  --region us-west-2 `
-  --function-name toeigo-gtfs-refresh `
-  api/build/gtfs-refresh/compiled-backfill.json
-Get-Content api/build/gtfs-refresh/compiled-backfill.json
-```
-
-現在のstateにcompiled pointerがない場合、この実行はODPTから再取得せず、stateが指す既存の不変GTFS ZIPをS3から読み、compiled stateを生成します。生成・upload・checksum検証が完了した後だけ `state.json` を更新します。
-
-次にstateを確認します。値そのものは公開せず、必要フィールドが存在することを確認します。
-
-```powershell
-aws s3 cp `
-  s3://toeigo/gtfs/toei/state.json `
-  api/build/gtfs-refresh/current-state.json `
-  --region us-west-2
-
-$state = Get-Content api/build/gtfs-refresh/current-state.json -Raw | ConvertFrom-Json
-foreach ($name in @(
-  'sha256',
-  'object_key',
-  'compiled_state_key',
-  'compiled_state_sha256',
-  'compiled_state_schema_version',
-  'compiled_state_record_counts'
-)) {
-  if ($null -eq $state.$name -or [string]::IsNullOrWhiteSpace([string]$state.$name)) {
-    throw "GTFS state is missing required field: $name"
-  }
-}
-if ([int]$state.compiled_state_schema_version -ne 1) {
-  throw "Unexpected compiled GTFS schema version: $($state.compiled_state_schema_version)"
-}
-```
-
-この確認が成功してから、`scripts/deploy_api.ps1 -City tokyo` でTokyo APIを更新します。
-
-API Lambdaには次が必要です。
-
-```text
-S3_GTFS_STATE_KEY=gtfs/toei/state.json
-```
-
-API用の `app_data.pkl` にはODPT時刻表の正確なサービスID索引を含める必要があります。必要時はリポジトリのルートから再生成し、既存のデプロイ手順でS3へアップロードして `S3_PREBUILT_KEY` を更新します。
-
-```powershell
-.\api\.venv\Scripts\python.exe api\prebuild.py
-```
-
-## ODPT APIトークンのローテーション
-
-ODPT APIトークンを再発行した場合は、ローカルだけでなくAWS上のTokyo API Lambdaと週次GTFS更新Lambdaも更新します。Lambdaの環境変数は更新APIで全体置換されるため、手作業で `ODPT_API_TOKEN` だけを指定しないでください。
-
-リポジトリの `scripts/rotate_odpt_token.ps1` は次をfail-fastで行います。
-
-- 現在の `ODPT_API_TOKEN` が認証付きODPT APIで有効なことを確認
-- `toeigo-api` の既存環境変数をすべて保持したまま `ODPT_API_TOKEN` だけ更新
-- CloudFormation stack `toeigo-gtfs-refresh` の `OdptApiToken` parameterを更新
-- stack管理のrefresh Lambdaと`toeigo-api`の両方で新トークンが設定されたことを値を表示せず検証
-
-実行前に現在のPowerShellへ新しいトークンを設定し、リポジトリルートから実行します。
-
-```powershell
-if (-not $env:ODPT_API_TOKEN) {
-    throw "ODPT_API_TOKEN is not set"
-}
-
-.\scripts\rotate_odpt_token.ps1
-
-if ($LASTEXITCODE -ne 0) {
-    throw "ODPT token rotation failed"
-}
-```
-
-スクリプトはトークンを標準出力へ表示しません。またCloudFormation管理下のrefresh Lambdaを直接編集せず、stack parameterを更新するため、次回stack deployで古いトークンへ戻るドリフトを作りません。
-
-## AWS上の構成
-
-- 保存先バケット: 既存の `toeigo`
-- state: `s3://toeigo/gtfs/toei/state.json`
-- raw GTFS ZIP: `s3://toeigo/gtfs/toei/versions/<source-sha256>.zip`
-- compiled GTFS: `s3://toeigo/gtfs/toei/compiled/<source-sha256>.pkl.gz`
-- Scheduler: 毎週月曜 04:00（`Asia/Tokyo`）
-- Lambda: `toeigo-gtfs-refresh`（2048MB、最大3分）
-- ログ保持: 14日
-
-GTFSの現在版が変わった場合、更新Lambdaはraw ZIPとcompiled stateの両方をversioned objectとして保存し、最後に `state.json` を切り替えます。その後 `toeigo-api` の `GTFS_DATA_VERSION` だけを更新します。これにより既存のwarm実行環境が入れ替わり、次のcold startで新しいcompiled stateを読み込みます。既存のAPI環境変数は保持します。
-
-compiled artifactのschema、source SHA-256、artifact SHA-256、record countのいずれかが一致しない場合、Tokyo APIはraw GTFSへのfallbackを行わず起動を停止します。
-
-新規のDynamoDBやS3バケットは作りません。
+詳細な障害記録と12月14日までの反映計画。 [2026年12月7日の障害報告](gtfs-incident-2026-12-07.md)

@@ -7,6 +7,7 @@ both completed, so a failed refresh cannot replace the active dataset.
 
 from __future__ import annotations
 
+import base64
 import csv
 import hashlib
 import io
@@ -71,6 +72,18 @@ class GtfsDownloadError(GtfsRefreshError):
 
 class GtfsValidationError(GtfsRefreshError):
     pass
+
+
+def s3_body_sha256(response: dict) -> str:
+    digest = hashlib.sha256()
+    with response["Body"] as body:
+        for chunk in iter(lambda: body.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def s3_sha256_checksum(digest: str) -> str:
+    return base64.b64encode(bytes.fromhex(digest)).decode("ascii")
 
 
 @dataclass(frozen=True)
@@ -293,17 +306,6 @@ class S3GtfsStore:
     def store_version(self, source_path: str, sha256: str) -> str:
         object_key = f"{self.version_prefix}/{sha256}.zip"
         try:
-            self.s3.head_object(Bucket=self.bucket_name, Key=object_key)
-            return object_key
-        except Exception as error:
-            if self._error_code(error) not in {
-                "NoSuchKey",
-                "404",
-                "NotFound",
-            }:
-                raise GtfsRefreshError("Could not inspect GTFS version in S3") from error
-
-        try:
             with open(source_path, "rb") as body:
                 self.s3.put_object(
                     Bucket=self.bucket_name,
@@ -311,9 +313,15 @@ class S3GtfsStore:
                     Body=body,
                     ContentType="application/zip",
                     Metadata={"sha256": sha256},
+                    IfNoneMatch="*",
+                    ChecksumSHA256=s3_sha256_checksum(sha256),
                 )
         except Exception as error:
-            raise GtfsRefreshError("Could not upload GTFS version to S3") from error
+            if self._error_code(error) not in {"412", "PreconditionFailed"}:
+                raise GtfsRefreshError("Could not upload GTFS version to S3") from error
+            response = self.s3.get_object(Bucket=self.bucket_name, Key=object_key)
+            if s3_body_sha256(response) != sha256:
+                raise GtfsRefreshError(f"Existing GTFS ZIP checksum mismatch: {object_key}") from error
         return object_key
 
     def save_state(self, state: RefreshState) -> None:

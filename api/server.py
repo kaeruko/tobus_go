@@ -5,7 +5,7 @@ from app.app_factory import create_app, create_display_app
 app = create_app("lambda")
 
 # これが必要です。Dockerfileの CMD [ "server.handler" ] はここを見ています。
-_transit_handler = Mangum(app)
+_transit_handler = Mangum(app, lifespan="on")
 _display_handler = Mangum(create_display_app())
 
 
