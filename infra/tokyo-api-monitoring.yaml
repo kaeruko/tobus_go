@@ -332,7 +332,7 @@ Resources:
       TreatMissingData: ignore
       Metrics:
         - Id: failure
-          Expression: "IF(FILL(runtime_errors, 0) > 0, 1, IF(FILL(outcomes, 0) > 0, reported_failure))"
+          Expression: "IF(FILL(outcomes, 0) + FILL(runtime_errors, 0) > 0, IF(FILL(runtime_errors, 0) > 0, 1, reported_failure))"
           ReturnData: true
         - Id: runtime_errors
           MetricStat:
