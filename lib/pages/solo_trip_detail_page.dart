@@ -5,15 +5,14 @@ import '../core/app_clock.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/transit_name_localizations.dart';
 import '../l10n/trip_display_localizations.dart';
-import '../models/group_models.dart';
 import '../models/route_models.dart';
 import '../models/trip_models.dart';
 import '../providers/navigation_provider.dart';
 import '../providers/route_search_provider.dart';
 import '../widgets/app_navigation_bar.dart';
+import '../widgets/history_schedule_entry_card.dart';
 import '../widgets/route_detail_widgets.dart';
 import '../widgets/route_map_preview.dart';
-import 'ride_stops_navigation.dart';
 
 class SoloTripDetailPage extends ConsumerWidget {
   final Trip trip;
@@ -156,7 +155,7 @@ class SoloTripDetailPage extends ConsumerWidget {
                     child: Column(
                       children: [
                         for (final entry in trip.schedule)
-                          _scheduleCard(context, l10n, locale, entry),
+                          HistoryScheduleEntryCard(trip: trip, entry: entry),
                       ],
                     ),
                   ),
@@ -177,37 +176,8 @@ class SoloTripDetailPage extends ConsumerWidget {
     );
   }
 
-  Widget _scheduleCard(
-    BuildContext context,
-    AppLocalizations l10n,
-    Locale locale,
-    ScheduleEntry entry,
-  ) {
-    final canOpen = canOpenScheduleEntryDetails(trip: trip, entry: entry);
-    final card = RouteDetailStepCard(
-      icon: _entryIcon(entry),
-      title: localizedSoloScheduleEntryLabel(locale, trip: trip, entry: entry),
-      time: _formatTime(entry.plannedAt),
-      subtitle: _localizedDescription(l10n, locale, entry),
-      showChevron: canOpen,
-    );
-    if (!canOpen) return card;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () => openScheduleEntryDetails(
-        context: context,
-        trip: trip,
-        entry: entry,
-      ),
-      child: card,
-    );
-  }
-
   static String _formatDate(DateTime value) =>
       '${value.year}/${value.month}/${value.day}';
-
-  static String _formatTime(DateTime value) =>
-      '${value.hour.toString().padLeft(2, '0')}:${value.minute.toString().padLeft(2, '0')}';
 
   static String _phaseLabel(AppLocalizations l10n, TravelPhase phase) {
     switch (phase) {
@@ -220,59 +190,5 @@ class SoloTripDetailPage extends ConsumerWidget {
       case TravelPhase.cancelled:
         return l10n.travelPhaseCancelled;
     }
-  }
-
-  static String? _localizedDescription(
-    AppLocalizations l10n,
-    Locale locale,
-    ScheduleEntry entry,
-  ) {
-    if (entry.description.isEmpty) return null;
-    if (isEnglishTransitLocale(locale) &&
-        entry.generatedBy == ScheduleEntrySource.route &&
-        entry.itemKind == ScheduleEntryKind.goal) {
-      return l10n.navTripEndedSub;
-    }
-    return entry.description;
-  }
-
-  Widget _entryIcon(ScheduleEntry entry) {
-    final stepId = entry.routeStepId;
-    if (entry.generatedBy == ScheduleEntrySource.route && stepId != null) {
-      final step = trip.stepsById[stepId];
-      if (step == null) {
-        throw StateError(
-          'History entry references an unknown step: '
-          'entryId=${entry.id}, stepId=$stepId',
-        );
-      }
-      return RouteStepIcon(kind: step.kind);
-    }
-    final (icon, color) = switch (entry.itemKind) {
-      ScheduleEntryKind.meeting =>
-        (CupertinoIcons.person_2, CupertinoColors.systemGrey),
-      ScheduleEntryKind.departure =>
-        (CupertinoIcons.location_solid, CupertinoColors.activeBlue),
-      ScheduleEntryKind.ride =>
-        (CupertinoIcons.bus, CupertinoColors.activeBlue),
-      ScheduleEntryKind.walk =>
-        (CupertinoIcons.paw_solid, CupertinoColors.activeOrange),
-      ScheduleEntryKind.arrival =>
-        (CupertinoIcons.check_mark_circled, CupertinoColors.activeGreen),
-      ScheduleEntryKind.goal =>
-        (CupertinoIcons.flag_fill, CupertinoColors.activeGreen),
-      ScheduleEntryKind.event =>
-        (CupertinoIcons.calendar, CupertinoColors.systemGrey),
-    };
-    return Container(
-      width: 36,
-      height: 36,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.15),
-        shape: BoxShape.circle,
-      ),
-      child: Icon(icon, color: color),
-    );
   }
 }

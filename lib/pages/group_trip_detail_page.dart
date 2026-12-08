@@ -1,11 +1,14 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
 
 import '../l10n/app_localizations.dart';
 import '../l10n/trip_display_localizations.dart';
-import '../models/group_models.dart';
+import '../models/leg_models.dart';
 import '../models/trip_models.dart';
 import '../services/user_service.dart';
-import 'ride_stops_navigation.dart';
+import '../widgets/app_navigation_bar.dart';
+import '../widgets/history_schedule_entry_card.dart';
+import '../widgets/route_detail_widgets.dart';
+import '../widgets/route_map_preview.dart';
 import 'trip_report_page.dart';
 
 class GroupTripDetailPage extends StatelessWidget {
@@ -16,77 +19,144 @@ class GroupTripDetailPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (trip.isSolo || trip.travelPhase != TravelPhase.completed) {
-      throw StateError('GroupTripDetailPage requires a completed group trip: ${trip.id}');
+      throw StateError(
+        'GroupTripDetailPage requires a completed group trip: ${trip.id}',
+      );
     }
     final l10n = AppLocalizations.of(context);
     final locale = Localizations.localeOf(context);
     final isLeader = UserService().currentUserId == trip.leaderId;
     final start = trip.actualDepartureAt ?? trip.plannedDepartureAt;
-    return Scaffold(
-      appBar: AppBar(title: Text(l10n.soloTripDetailTitle)),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
+    return CupertinoPageScaffold(
+      navigationBar: buildAppNavigationBar(
+        middle: Text(l10n.soloTripDetailTitle),
+      ),
+      child: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.symmetric(vertical: 8),
                 children: [
-                  Icon(Icons.check_circle_outline, size: 48,
-                      color: Theme.of(context).colorScheme.primary),
-                  const SizedBox(height: 12),
-                  Text(l10n.navTripEndedSub,
-                      style: Theme.of(context).textTheme.headlineSmall),
-                  const SizedBox(height: 8),
-                  Text(localizedTripTitle(locale, trip),
-                      style: Theme.of(context).textTheme.titleLarge),
-                  Text('${trip.date.year}/${trip.date.month}/${trip.date.day}'),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          localizedTripTitle(locale, trip),
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '${trip.date.year}/${trip.date.month}/${trip.date.day} · '
+                          '${l10n.travelPhaseCompleted}',
+                          style: const TextStyle(
+                            fontSize: 13,
+                            color: CupertinoColors.systemGrey,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(l10n.navTripEndedSub),
+                        if (start != null) ...[
+                          const SizedBox(height: 8),
+                          Text('${l10n.groupReportStart}: ${_time(start)}'),
+                        ],
+                        const SizedBox(height: 8),
+                        Text(
+                          l10n.historyParticipants(trip.participants.length),
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        Text(trip.participants.map((p) => p.name).join('、')),
+                      ],
+                    ),
+                  ),
+                  for (var index = 0; index < trip.legs.length; index++) ...[
+                    if (trip.legs[index].direction == LegDirection.outbound ||
+                        trip.legs[index].direction == LegDirection.inbound)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                        child: Text(
+                          trip.legs[index].direction == LegDirection.outbound
+                              ? l10n.groupOutbound
+                              : l10n.groupInbound,
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                    RouteEndpointSummary(
+                      candidate: trip.legs[index].candidate,
+                    ),
+                    if (trip.legs[index].candidate.points.isNotEmpty)
+                      RouteMapPreview(
+                        key: ValueKey('history-group-map:$index'),
+                        points: trip.legs[index].candidate.points,
+                        routeGeometry: trip.legs[index].routeGeometryIsApproximate
+                            ? null
+                            : trip.legs[index].candidate.routeGeometry,
+                        showOpenButton: false,
+                        interactive: true,
+                        openExternalOnTap: false,
+                        rotateGesturesEnabled: false,
+                        tiltGesturesEnabled: false,
+                      ),
+                    const SizedBox(height: 12),
+                  ],
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                    child: Text(
+                      l10n.soloTripRouteAndSchedule,
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Column(
+                      children: [
+                        for (final entry in trip.schedule)
+                          HistoryScheduleEntryCard(trip: trip, entry: entry),
+                      ],
+                    ),
+                  ),
+                  if (isLeader)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: CupertinoButton(
+                        key: const ValueKey('group-trip-open-report'),
+                        onPressed: () => Navigator.of(context).push(
+                          CupertinoPageRoute(
+                            builder: (_) => TripReportPage(trip: trip),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const Icon(CupertinoIcons.doc_text),
+                            const SizedBox(width: 8),
+                            Flexible(child: Text(l10n.groupReportTitle)),
+                          ],
+                        ),
+                      ),
+                    ),
                 ],
               ),
             ),
-          ),
-          const SizedBox(height: 12),
-          if (start != null)
-            ListTile(
-              leading: const Icon(Icons.schedule),
-              title: Text(l10n.groupReportStart),
-              trailing: Text(_time(start)),
-            ),
-          ListTile(
-            leading: const Icon(Icons.people_outline),
-            title: Text(l10n.historyParticipants(trip.participants.length)),
-            subtitle: Text(trip.participants.map((p) => p.name).join('、')),
-          ),
-          const SizedBox(height: 16),
-          Text(l10n.soloTripRouteAndSchedule,
-              style: Theme.of(context).textTheme.titleLarge),
-          const SizedBox(height: 8),
-          for (final entry in trip.schedule)
-            Card(
-              child: ListTile(
-                title: Text(entry.label),
-                subtitle: entry.description.isEmpty ? null : Text(entry.description),
-                trailing: Text(_time(entry.plannedAt)),
-                onTap: entry.itemKind == ScheduleEntryKind.ride
-                    ? () => openRideStops(context: context, trip: trip, entry: entry)
-                    : null,
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+              child: CupertinoButton.filled(
+                key: const ValueKey('group-history-close-button'),
+                onPressed: () => Navigator.of(context).pop(),
+                child: Text(l10n.close),
               ),
             ),
-          const SizedBox(height: 16),
-          if (isLeader)
-            TextButton.icon(
-              key: const ValueKey('group-trip-open-report'),
-              icon: const Icon(Icons.description_outlined),
-              label: Text(l10n.groupReportTitle),
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => TripReportPage(trip: trip)),
-              ),
-            ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: Text(l10n.close),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

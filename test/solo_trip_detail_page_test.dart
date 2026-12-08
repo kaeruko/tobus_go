@@ -12,6 +12,10 @@ import 'package:toeigo/models/leg_models.dart';
 import 'package:toeigo/models/route_models.dart';
 import 'package:toeigo/models/trip_models.dart';
 import 'package:toeigo/pages/solo_trip_detail_page.dart';
+import 'package:toeigo/pages/group_trip_detail_page.dart';
+import 'package:toeigo/services/user_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:toeigo/widgets/history_schedule_entry_card.dart';
 import 'package:toeigo/providers/navigation_provider.dart';
 import 'package:toeigo/providers/route_search_provider.dart';
 import 'package:toeigo/widgets/route_detail_widgets.dart';
@@ -268,4 +272,83 @@ void main() {
     expect(find.text('上野駅 到着'), findsNothing);
     expect(find.text('お疲れ様でした!'), findsNothing);
   });
+
+  for (final isLeader in [true, false]) {
+    testWidgets('group history shares route styling (leader=$isLeader)', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(900, 1800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      SharedPreferences.setMockInitialValues({
+        'user_uid': isLeader ? 'leader' : 'member',
+        'user_provisioned_v1': true,
+      });
+      await UserService().initialize();
+      final group = Trip(
+        tripType: TripType.group,
+        id: 'group-detail',
+        joinCode: '123456',
+        leaderId: 'leader',
+        title: '上野駅へのおでかけ',
+        travelPhase: TravelPhase.completed,
+        date: trip.date,
+        plannedDepartureAt: trip.plannedDepartureAt,
+        actualDepartureAt: trip.actualDepartureAt,
+        legs: trip.legs,
+        schedule: [
+          ...schedule,
+          ScheduleEntry(
+            id: 'manual-event',
+            plannedAt: DateTime(2026, 9, 27, 22, 30),
+            label: 'Lunch',
+            description: 'Bring tickets',
+          ),
+        ],
+        participants: [
+          Participant(uid: 'leader', name: 'Alice', isLeader: true),
+          Participant(uid: 'member', name: 'Bob', isLeader: false),
+        ],
+        memberIds: const ['leader', 'member'],
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            locale: const Locale('en'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: GroupTripDetailPage(trip: group),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(CupertinoPageScaffold), findsOneWidget);
+      expect(find.byType(RouteEndpointSummary), findsOneWidget);
+      expect(find.byType(RouteMapPreview), findsOneWidget);
+      expect(find.byType(HistoryScheduleEntryCard), findsNWidgets(5));
+      expect(find.byType(RouteDetailStepCard), findsNWidgets(5));
+      expect(find.byType(Card), findsNothing);
+      expect(find.text('Alice、Bob'), findsOneWidget);
+      expect(find.text('Lunch'), findsOneWidget);
+      expect(find.text('Bring tickets'), findsOneWidget);
+      expect(
+        tester.widget<Text>(find.text('22:08')).style?.color,
+        CupertinoColors.activeBlue,
+      );
+      expect(
+        find.byKey(const ValueKey('group-trip-open-report')),
+        isLeader ? findsOneWidget : findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('group-history-close-button')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
+
 }
