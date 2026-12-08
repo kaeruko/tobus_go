@@ -525,73 +525,13 @@ class RouteStepTile extends StatelessWidget {
     };
     final subTitle = _localizedSubTitle(locale, l10n);
 
-    final content = Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: CupertinoColors.systemBackground.resolveFrom(context),
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: CupertinoColors.systemGrey.withValues(alpha: 0.1),
-            blurRadius: 4,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              _RouteStepIcon(kind: segment.kind),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      displayTitle,
-                      style: TextStyle(
-                        fontSize: segment.isRide ? 17 : 16,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    Text(
-                      routeStepTimeLabel(segment, l10n),
-                      style: const TextStyle(
-                        fontSize: 22,
-                        color: CupertinoColors.activeBlue,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    if (subTitle != null) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        subTitle,
-                        style: TextStyle(
-                          fontSize: 16,
-                          color: CupertinoColors.label
-                              .resolveFrom(context)
-                              .withValues(alpha: 0.8),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              if (onTransferTap != null) ...[
-                const SizedBox(width: 8),
-                const Icon(
-                  CupertinoIcons.chevron_right,
-                  size: 14,
-                  color: CupertinoColors.systemGrey,
-                ),
-              ],
-            ],
-          ),
-        ],
-      ),
+    final content = RouteDetailStepCard(
+      icon: RouteStepIcon(kind: segment.kind),
+      title: displayTitle,
+      time: routeStepTimeLabel(segment, l10n),
+      subtitle: subTitle,
+      titleSize: segment.isRide ? 17 : 16,
+      showChevron: onTransferTap != null,
     );
 
     if (!canShowStops && onTransferTap == null) return content;
@@ -671,10 +611,98 @@ class RouteStepTile extends StatelessWidget {
   }
 }
 
-class _RouteStepIcon extends StatelessWidget {
+/// Shared appearance for route steps and saved history schedule entries.
+class RouteDetailStepCard extends StatelessWidget {
+  final Widget icon;
+  final String title;
+  final String time;
+  final String? subtitle;
+  final double titleSize;
+  final bool showChevron;
+
+  const RouteDetailStepCard({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.time,
+    this.subtitle,
+    this.titleSize = 16,
+    this.showChevron = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: CupertinoColors.systemBackground.resolveFrom(context),
+        borderRadius: BorderRadius.circular(12),
+        boxShadow: [
+          BoxShadow(
+            color: CupertinoColors.systemGrey.withValues(alpha: 0.1),
+            blurRadius: 4,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          icon,
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: titleSize,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                Text(
+                  time,
+                  style: const TextStyle(
+                    fontSize: 22,
+                    color: CupertinoColors.activeBlue,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                if (subtitle != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    subtitle!,
+                    style: TextStyle(
+                      fontSize: 16,
+                      color: CupertinoColors.label
+                          .resolveFrom(context)
+                          .withValues(alpha: 0.8),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          if (showChevron) ...[
+            const SizedBox(width: 8),
+            const Icon(
+              CupertinoIcons.chevron_right,
+              size: 14,
+              color: CupertinoColors.systemGrey,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class RouteStepIcon extends StatelessWidget {
   final String kind;
 
-  const _RouteStepIcon({required this.kind});
+  const RouteStepIcon({super.key, required this.kind});
 
   @override
   Widget build(BuildContext context) {

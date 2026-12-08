@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/app_clock.dart';
@@ -10,6 +10,8 @@ import '../models/route_models.dart';
 import '../models/trip_models.dart';
 import '../providers/navigation_provider.dart';
 import '../providers/route_search_provider.dart';
+import '../widgets/app_navigation_bar.dart';
+import '../widgets/route_detail_widgets.dart';
 import '../widgets/route_map_preview.dart';
 import 'ride_stops_navigation.dart';
 
@@ -89,93 +91,115 @@ class SoloTripDetailPage extends ConsumerWidget {
     final candidate = trip.legs.single.candidate;
     final routePoints = candidate.points;
 
-    return Scaffold(
-      appBar: AppBar(title: Text(l10n.soloTripDetailTitle)),
-      bottomNavigationBar: SafeArea(
-        top: false,
-        minimum: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-        child: FilledButton(
-          key: const ValueKey('history-plan-route-button'),
-          onPressed: () => _planAgain(context, ref, candidate),
-          child: Text(l10n.planSavedRoute),
-        ),
+    return CupertinoPageScaffold(
+      navigationBar: buildAppNavigationBar(
+        middle: Text(l10n.soloTripDetailTitle),
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+      child: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.symmetric(vertical: 8),
                 children: [
-                  const SizedBox(height: 6),
-                  Text(
-                    tripTitle,
-                    style: const TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.bold,
+                  RouteEndpointSummary(candidate: candidate),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          tripTitle,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '${_formatDate(trip.date)} · '
+                          '${_phaseLabel(l10n, trip.travelPhase)}',
+                          style: const TextStyle(
+                            fontSize: 13,
+                            color: CupertinoColors.systemGrey,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  const SizedBox(height: 10),
-                  Text(
-                    '${_formatDate(trip.date)} · '
-                    '${_phaseLabel(l10n, trip.travelPhase)}',
+                  if (routePoints.isNotEmpty)
+                    RouteMapPreview(
+                      key: ValueKey(Object.hashAll(routePoints)),
+                      points: routePoints,
+                      routeGeometry: trip.legs.single.routeGeometryIsApproximate
+                          ? null
+                          : candidate.routeGeometry,
+                      showOpenButton: false,
+                      interactive: true,
+                      openExternalOnTap: false,
+                      rotateGesturesEnabled: false,
+                      tiltGesturesEnabled: false,
+                    ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                    child: Text(
+                      l10n.soloTripRouteAndSchedule,
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Column(
+                      children: [
+                        for (final entry in trip.schedule)
+                          _scheduleCard(context, l10n, locale, entry),
+                      ],
+                    ),
                   ),
                 ],
               ),
             ),
-          ),
-          if (routePoints.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            RouteMapPreview(
-              key: ValueKey(Object.hashAll(routePoints)),
-              points: routePoints,
-              routeGeometry: trip.legs.single.routeGeometryIsApproximate
-                  ? null
-                  : candidate.routeGeometry,
-              showOpenButton: false,
-              height: 150,
-              margin: EdgeInsets.zero,
-              interactive: true,
-              openExternalOnTap: false,
-              rotateGesturesEnabled: false,
-              tiltGesturesEnabled: false,
-            ),
-          ],
-          const SizedBox(height: 16),
-          Text(
-            l10n.soloTripRouteAndSchedule,
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 8),
-          ...trip.schedule.map(
-            (entry) => Card(
-              child: ListTile(
-                leading: CircleAvatar(
-                  child: Icon(_entryIcon(entry.itemKind), size: 20),
-                ),
-                title: Text(
-                  localizedSoloScheduleEntryLabel(
-                    locale,
-                    trip: trip,
-                    entry: entry,
-                  ),
-                ),
-                subtitle: _localizedDescription(l10n, locale, entry),
-                trailing: Text(_formatTime(entry.plannedAt)),
-                onTap: entry.itemKind == ScheduleEntryKind.ride
-                    ? () => openRideStops(
-                        context: context,
-                        trip: trip,
-                        entry: entry,
-                      )
-                    : null,
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+              child: CupertinoButton.filled(
+                key: const ValueKey('history-plan-route-button'),
+                onPressed: () => _planAgain(context, ref, candidate),
+                child: Text(l10n.planSavedRoute),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
+    );
+  }
+
+  Widget _scheduleCard(
+    BuildContext context,
+    AppLocalizations l10n,
+    Locale locale,
+    ScheduleEntry entry,
+  ) {
+    final canOpen = canOpenScheduleEntryDetails(trip: trip, entry: entry);
+    final card = RouteDetailStepCard(
+      icon: _entryIcon(entry),
+      title: localizedSoloScheduleEntryLabel(locale, trip: trip, entry: entry),
+      time: _formatTime(entry.plannedAt),
+      subtitle: _localizedDescription(l10n, locale, entry),
+      showChevron: canOpen,
+    );
+    if (!canOpen) return card;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => openScheduleEntryDetails(
+        context: context,
+        trip: trip,
+        entry: entry,
+      ),
+      child: card,
     );
   }
 
@@ -198,7 +222,7 @@ class SoloTripDetailPage extends ConsumerWidget {
     }
   }
 
-  static Widget? _localizedDescription(
+  static String? _localizedDescription(
     AppLocalizations l10n,
     Locale locale,
     ScheduleEntry entry,
@@ -207,27 +231,48 @@ class SoloTripDetailPage extends ConsumerWidget {
     if (isEnglishTransitLocale(locale) &&
         entry.generatedBy == ScheduleEntrySource.route &&
         entry.itemKind == ScheduleEntryKind.goal) {
-      return Text(l10n.navTripEndedSub);
+      return l10n.navTripEndedSub;
     }
-    return Text(entry.description);
+    return entry.description;
   }
 
-  static IconData _entryIcon(ScheduleEntryKind kind) {
-    switch (kind) {
-      case ScheduleEntryKind.meeting:
-        return Icons.groups;
-      case ScheduleEntryKind.departure:
-        return Icons.near_me;
-      case ScheduleEntryKind.ride:
-        return Icons.directions_bus;
-      case ScheduleEntryKind.walk:
-        return Icons.directions_walk;
-      case ScheduleEntryKind.arrival:
-        return Icons.check_circle;
-      case ScheduleEntryKind.goal:
-        return Icons.flag;
-      case ScheduleEntryKind.event:
-        return Icons.event;
+  Widget _entryIcon(ScheduleEntry entry) {
+    final stepId = entry.routeStepId;
+    if (entry.generatedBy == ScheduleEntrySource.route && stepId != null) {
+      final step = trip.stepsById[stepId];
+      if (step == null) {
+        throw StateError(
+          'History entry references an unknown step: '
+          'entryId=${entry.id}, stepId=$stepId',
+        );
+      }
+      return RouteStepIcon(kind: step.kind);
     }
+    final (icon, color) = switch (entry.itemKind) {
+      ScheduleEntryKind.meeting =>
+        (CupertinoIcons.person_2, CupertinoColors.systemGrey),
+      ScheduleEntryKind.departure =>
+        (CupertinoIcons.location_solid, CupertinoColors.activeBlue),
+      ScheduleEntryKind.ride =>
+        (CupertinoIcons.bus, CupertinoColors.activeBlue),
+      ScheduleEntryKind.walk =>
+        (CupertinoIcons.paw_solid, CupertinoColors.activeOrange),
+      ScheduleEntryKind.arrival =>
+        (CupertinoIcons.check_mark_circled, CupertinoColors.activeGreen),
+      ScheduleEntryKind.goal =>
+        (CupertinoIcons.flag_fill, CupertinoColors.activeGreen),
+      ScheduleEntryKind.event =>
+        (CupertinoIcons.calendar, CupertinoColors.systemGrey),
+    };
+    return Container(
+      width: 36,
+      height: 36,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.15),
+        shape: BoxShape.circle,
+      ),
+      child: Icon(icon, color: color),
+    );
   }
 }

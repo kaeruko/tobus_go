@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,6 +14,8 @@ import 'package:toeigo/models/trip_models.dart';
 import 'package:toeigo/pages/solo_trip_detail_page.dart';
 import 'package:toeigo/providers/navigation_provider.dart';
 import 'package:toeigo/providers/route_search_provider.dart';
+import 'package:toeigo/widgets/route_detail_widgets.dart';
+import 'package:toeigo/widgets/route_map_preview.dart';
 
 class TestMaps extends maps.GoogleMapsFlutterPlatform {
   @override
@@ -209,6 +212,14 @@ void main() {
     );
     expect(find.text('2026/9/27 · Completed'), findsOneWidget);
     expect(find.text('Route & schedule'), findsOneWidget);
+    expect(find.byType(CupertinoPageScaffold), findsOneWidget);
+    expect(find.byType(RouteEndpointSummary), findsOneWidget);
+    expect(find.byType(RouteDetailStepCard), findsNWidgets(schedule.length));
+    expect(find.byType(Card), findsNothing);
+    expect(find.byType(RouteStepIcon), findsNWidgets(3));
+    final time = tester.widget<Text>(find.text('22:08'));
+    expect(time.style?.color, CupertinoColors.activeBlue);
+    expect(tester.widget<RouteMapPreview>(find.byType(RouteMapPreview)).height, 200);
     expect(find.byType(GoogleMap), findsOneWidget);
     expect(find.text('Walk to Oshiage (押上) (5 min)'), findsOneWidget);
     expect(
