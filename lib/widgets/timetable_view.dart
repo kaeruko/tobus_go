@@ -44,6 +44,7 @@ class _TimetableViewState extends State<TimetableView> {
   List<Map<String, dynamic>> _busGroups = [];
   String _dayType = '';
   late DateTime _now;
+  late DateTime _fullDayHighlightTime;
   Timer? _timer;
   bool _isLoading = true;
   bool _didAutoScroll = false;
@@ -52,13 +53,20 @@ class _TimetableViewState extends State<TimetableView> {
   @override
   void initState() {
     super.initState();
-    _now = widget.referenceTime ?? appClock.now();
+    final currentTime = appClock.now();
+    _now = widget.referenceTime ?? currentTime;
+    final useLiveFullDayClock =
+        widget.showFullDay && DateUtils.isSameDay(_now, currentTime);
+    _fullDayHighlightTime = useLiveFullDayClock ? currentTime : _now;
     _initData();
-    if (widget.referenceTime == null) {
+    if (widget.referenceTime == null || useLiveFullDayClock) {
       _timer = Timer.periodic(const Duration(minutes: 1), (_) {
         final nextNow = appClock.now();
         if (!mounted) return;
-        setState(() => _now = nextNow);
+        setState(() {
+          if (widget.referenceTime == null) _now = nextNow;
+          if (useLiveFullDayClock) _fullDayHighlightTime = nextNow;
+        });
       });
     }
   }
@@ -264,25 +272,25 @@ class _TimetableViewState extends State<TimetableView> {
     }
 
     final selectedGroup = selectedGroups.single;
-    final grouped = _groupTimesByHour(
-      selectedGroup['allTimes'] as List<String>,
-    );
-    final targetHour = _relevantHour([selectedGroup]);
-    var currentHourKeyAssigned = false;
+    final allTimes = selectedGroup['allTimes'] as List<String>;
+    final grouped = _groupTimesByHour(allTimes);
+    final nextDeparture = _nextDepartureMinute(allTimes);
+    final hours = grouped.keys.toList()..sort();
+    final targetHour = nextDeparture == null ? hours.last : nextDeparture ~/ 60;
     final fullDayChildren = <Widget>[];
 
-    final hours = grouped.keys.toList()..sort();
     for (final hour in hours) {
-      final isCurrentHour = targetHour != null && hour == targetHour;
-      final useCurrentKey = !currentHourKeyAssigned && isCurrentHour;
-      if (useCurrentKey) currentHourKeyAssigned = true;
+      final minutes = grouped[hour]!;
+      final nextMinuteIndex = nextDeparture != null && hour == targetHour
+          ? minutes.indexOf((nextDeparture % 60).toString().padLeft(2, '0'))
+          : -1;
 
       fullDayChildren.add(
         _timetableHourRow(
           hour: hour,
-          minutes: grouped[hour]!,
-          isCurrentHour: isCurrentHour,
-          rowKey: useCurrentKey ? _currentHourKey : null,
+          minutes: minutes,
+          nextMinuteIndex: nextMinuteIndex,
+          rowKey: hour == targetHour ? _currentHourKey : null,
         ),
       );
     }
@@ -446,14 +454,13 @@ class _TimetableViewState extends State<TimetableView> {
   Widget _timetableHourRow({
     required int hour,
     required List<String> minutes,
-    required bool isCurrentHour,
+    required int nextMinuteIndex,
     Key? rowKey,
   }) {
     return Container(
       key: rowKey ?? ValueKey('timetable-hour-$hour'),
-      decoration: BoxDecoration(
-        color: isCurrentHour ? const Color(0xFFF1F7FF) : Colors.transparent,
-        border: const Border(
+      decoration: const BoxDecoration(
+        border: Border(
           bottom: BorderSide(color: Color(0xFFE5E5EA), width: 0.5),
         ),
       ),
@@ -465,22 +472,18 @@ class _TimetableViewState extends State<TimetableView> {
               width: 50,
               constraints: const BoxConstraints(minHeight: 43),
               alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: isCurrentHour
-                    ? const Color(0xFF0A84FF)
-                    : const Color(0xFFF7F7F9),
-                border: const Border(
+              decoration: const BoxDecoration(
+                color: Color(0xFFF7F7F9),
+                border: Border(
                   right: BorderSide(color: Color(0xFFE5E5EA), width: 0.5),
                 ),
               ),
               child: Text(
                 hour.toString().padLeft(2, '0'),
-                style: TextStyle(
+                style: const TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
-                  color: isCurrentHour
-                      ? Colors.white
-                      : const Color(0xFF1C1C1E),
+                  color: Color(0xFF1C1C1E),
                 ),
               ),
             ),
@@ -494,13 +497,20 @@ class _TimetableViewState extends State<TimetableView> {
                   spacing: 18,
                   runSpacing: 8,
                   children: [
-                    for (final minute in minutes)
+                    for (var index = 0; index < minutes.length; index++)
                       Text(
-                        minute,
-                        style: const TextStyle(
+                        minutes[index],
+                        key: index == nextMinuteIndex
+                            ? const ValueKey('timetable-next-departure')
+                            : null,
+                        style: TextStyle(
                           fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                          color: Color(0xFF1C1C1E),
+                          fontWeight: index == nextMinuteIndex
+                              ? FontWeight.w700
+                              : FontWeight.w600,
+                          color: index == nextMinuteIndex
+                              ? const Color(0xFF0A84FF)
+                              : const Color(0xFF1C1C1E),
                         ),
                       ),
                   ],
@@ -656,19 +666,16 @@ class _TimetableViewState extends State<TimetableView> {
     return grouped;
   }
 
-  int? _relevantHour(List<Map<String, dynamic>> groups) {
-    final hours = <int>{};
-    for (final group in groups) {
-      hours.addAll(
-        _groupTimesByHour(group['allTimes'] as List<String>).keys,
-      );
+  int? _nextDepartureMinute(List<String> allTimes) {
+    final currentMinute = _serviceDayMinute(_fullDayHighlightTime);
+    int? nextDeparture;
+    for (final time in allTimes) {
+      final departure = _timeToServiceMinute(time);
+      if (departure >= currentMinute &&
+          (nextDeparture == null || departure < nextDeparture)) {
+        nextDeparture = departure;
+      }
     }
-    if (hours.isEmpty) return null;
-
-    final ordered = hours.toList()..sort();
-    for (final hour in ordered) {
-      if (hour >= _now.hour) return hour;
-    }
-    return ordered.last;
+    return nextDeparture;
   }
 }
