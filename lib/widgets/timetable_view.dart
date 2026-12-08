@@ -490,27 +490,41 @@ class _TimetableViewState extends State<TimetableView> {
             Expanded(
               child: Padding(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 10,
+                  horizontal: 7,
+                  vertical: 7,
                 ),
                 child: Wrap(
-                  spacing: 18,
-                  runSpacing: 8,
+                  spacing: 8,
+                  runSpacing: 2,
                   children: [
                     for (var index = 0; index < minutes.length; index++)
-                      Text(
-                        minutes[index],
-                        key: index == nextMinuteIndex
-                            ? const ValueKey('timetable-next-departure')
-                            : null,
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: index == nextMinuteIndex
-                              ? FontWeight.w700
-                              : FontWeight.w600,
+                      DecoratedBox(
+                        decoration: BoxDecoration(
                           color: index == nextMinuteIndex
                               ? const Color(0xFF0A84FF)
-                              : const Color(0xFF1C1C1E),
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(5),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 5,
+                            vertical: 3,
+                          ),
+                          child: Text(
+                            minutes[index],
+                            key: index == nextMinuteIndex
+                                ? const ValueKey('timetable-next-departure')
+                                : null,
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: index == nextMinuteIndex
+                                  ? FontWeight.w700
+                                  : FontWeight.w600,
+                              color: index == nextMinuteIndex
+                                  ? Colors.white
+                                  : const Color(0xFF1C1C1E),
+                            ),
+                          ),
                         ),
                       ),
                   ],

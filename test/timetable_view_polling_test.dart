@@ -115,20 +115,38 @@ void main() {
     await tester.pumpAndSettle();
     final next = find.byKey(const ValueKey('timetable-next-departure'));
 
+    Color? minuteBackground(Finder minute) {
+      DecoratedBox? decoration;
+      tester.element(minute).visitAncestorElements((element) {
+        final widget = element.widget;
+        if (widget is DecoratedBox) {
+          decoration = widget;
+          return false;
+        }
+        return true;
+      });
+      return (decoration!.decoration as BoxDecoration).color;
+    }
+
     void expectNext(String minute) {
       expect(next, findsOneWidget);
       final text = tester.widget<Text>(next);
       expect(text.data, minute);
-      expect(text.style?.color, const Color(0xFF0A84FF));
+      expect(text.style?.color, Colors.white);
+      expect(minuteBackground(next), const Color(0xFF0A84FF));
     }
 
     expectNext('46');
-    expect(tester.widget<Text>(find.text('30')).style?.color,
-        const Color(0xFF1C1C1E));
+    expect(
+      tester.widget<Text>(find.text('30')).style?.color,
+      const Color(0xFF1C1C1E),
+    );
+    expect(minuteBackground(find.text('30')), Colors.transparent);
 
     setClock(DateTime(2026, 12, 8, 17, 47));
     await tester.pump(const Duration(minutes: 1));
     expectNext('02');
+    expect(minuteBackground(find.text('46')), Colors.transparent);
 
     setClock(DateTime(2026, 12, 9, 1, 9));
     await tester.pump(const Duration(minutes: 1));
