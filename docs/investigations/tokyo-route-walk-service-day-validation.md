@@ -17,4 +17,19 @@
 
 ## 検証原本
 
-原本は `.automation/tokyo-route-walk-service-day-2026-12-11/`。修正前後のテストログは `regression-only-overnight-before.log` と `regression-only-overnight.log`。実データの比較原本は `before-final.json` と `after-only-overnight.json`。入力SHA-256と差分は比較原本に収録した。製品コードに残した差分は `day-final.patch`。UI、AWS設定、デプロイ、ストア配布には変更を加えていない。
+実装とローカル検証の原本は `.automation/tokyo-route-walk-service-day-2026-12-11/`。修正前後のテストログは `regression-only-overnight-before.log` と `regression-only-overnight.log`。実データの比較原本は `before-final.json` と `after-only-overnight.json`。入力SHA-256と差分は比較原本に収録した。製品コードに残した差分は `day-final.patch`。
+
+## 東京AWS本番への反映
+
+2026-12-11。mainの `665d4c00a585965d358c9c961d9775f2d20bb5cc` をGitHubへ反映した。東京の自動デプロイは無効で、グラフ再構築の判定対象ファイルに修正が含まれていた。稼働中のイメージには経路順位に関わるmainとの差分もあったため、稼働中のイメージを基に日またぎ処理の差分を適用した。変更範囲は `toei_engine.py` の対象メソッドと `tokyo_route_engine.py`。置換前にmainの修正前ソースとの一致を確認し、GTFSとグラフは本番と同じデータを使用した。 [GitHub CI](https://github.com/kaeruko/tobus_go/actions/runs/48718206235)
+
+東京Lambda `toeigo-api` のコードイメージを更新し、`Active` と `Successful` を確認した。反映したダイジェストは `sha256:eb8fe3ddd569bf04d69e1025d780bec16d2b0fc9f6a1abc19e5124e0227bb619`。更新後のリビジョンは `cb1e87df-8ca7-4472-8fe0-0624281f4659`。Lambda設定とGTFSのリビジョンを照合した。
+
+| 公開APIの比較条件 | 反映前 | 反映後 |
+| --- | --- | --- |
+| 新橋付近から浅草方面へ2026-12-02の23:59に出発 | HTTP 500 | HTTP 200。元のサービス日の銀座線に24:05に乗車し、24:25に到着。所要26分 |
+| 昼間の地下鉄 | HTTP 200 | 候補・順位・運賃・時刻が一致 |
+| 昼間のバス | HTTP 200 | 候補・順位・運賃・時刻が一致 |
+| 昼間の最寄り停留所までの部分経路 | HTTP 200 | 候補・順位・運賃・時刻が一致 |
+
+本番比較の原本は `.automation/tokyo-overnight-release-2026-12-11/`。APIの応答は `public-before.json` と `public-after.json`、比較結果は `public-comparison.log`、稼働状態は `aws-after.json`。応答原本のSHA-256は反映前が `750b926587a67122a580f8bf9c66d05c307e0291152cc61e06c0e949db86ded7`、反映後が `944405eabd526ef9b78838e74e7ede1e5d4679a835dcb362156e66f6fbc4ab49`。
