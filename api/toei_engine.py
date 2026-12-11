@@ -1675,35 +1675,41 @@ _TOKYO_PARTIAL_SEARCH_REASONS = frozenset({
 })
 
 
-def search_best_routes_once(G, tm, a_phys, mode="cost", start_time="10:00", limit=5, target_date_str=None, target_node=None, day_type=None, virtual_dest_connections=None, target_coords=None, use_realtime=True, bus_only=False, initial_nodes=None):
-    d = datetime.date.today()
-    if target_date_str:
-        try:
-            d = datetime.datetime.strptime(target_date_str, "%Y-%m-%d")
-        except:
-            d = datetime.date.today()
-    
-    # Check if 'now' is defined globally (it seems used in original code). 
-    # Original code: base_date = d.replace(hour=now.hour, minute=now.minute, second=0, microsecond=0)
-    # 'now' is not passed in. Assuming 'datetime.datetime.now()' was meant or 'now' global exists?
-    # Checking file content again, I don't see 'now' defined in this scope.
-    # But line 958 used 'now.hour'. It might be a bug or 'now' is a global variable (unlikely good practice).
-    # I will replace 'now' with 'datetime.datetime.now()' to be safe.
-    
-    now_dt = datetime.datetime.now()
-    base_date = datetime.datetime.combine(d if isinstance(d, datetime.date) else d.date(), datetime.time(now_dt.hour, now_dt.minute))
+def search_best_routes_once(G, tm, a_phys, mode="cost", start_time="10:00", limit=5, target_date_str=None, target_node=None, day_type=None, virtual_dest_connections=None, target_coords=None, use_realtime=True, bus_only=False, initial_nodes=None, *, journey_start_time=None):
+    service_date = (datetime.date.today() if target_date_str is None
+                    else datetime.date.fromisoformat(target_date_str))
+    service_midnight = datetime.datetime.combine(service_date, datetime.time.min)
+    if re.fullmatch(r"[0-9]+:[0-5][0-9]", start_time) is None:
+        raise RouteContractError(f"Invalid Tokyo service-day clock: {start_time!r}")
+    start_minute = time_str_to_min(start_time)
+    start_dt = service_midnight + datetime.timedelta(minutes=start_minute)
+    if day_type is None:
+        day_type = determine_day_type(service_date)
 
-    h, m = map(int, start_time.split(":"))
-    start_dt = base_date.replace(hour=h, minute=m, second=0, microsecond=0)
-    
+    departure_dt = start_dt
+    if start_minute >= 24 * 60:
+        # The response's extended stop clocks are relative to the date on
+        # which the passenger began the journey, before the access walk.
+        if journey_start_time is None or re.fullmatch(r"[0-9]+:[0-5][0-9]", journey_start_time) is None:
+            raise RouteContractError("Tokyo overnight search requires the original journey start")
+        journey_minute = time_str_to_min(journey_start_time)
+        if not 0 <= journey_minute < 24 * 60:
+            raise RouteContractError(f"Invalid Tokyo journey start: {journey_start_time!r}")
+        departure_dt = service_midnight + datetime.timedelta(minutes=journey_minute)
+
     # メインの探索ロジック(search_best_routes)を呼び出し
     # ここで graph探索(Dijkstra/A*) が走る
-    candidates = search_best_routes(G, tm, a_phys, mode, start_time, limit, start_dt, target_node=target_node, day_type=day_type, virtual_dest_connections=virtual_dest_connections, target_coords=target_coords, use_realtime=use_realtime, bus_only=bus_only, initial_nodes=initial_nodes)
+    candidates = search_best_routes(
+        G, tm, a_phys, mode, start_time, limit, start_dt, target_node=target_node,
+        day_type=day_type, virtual_dest_connections=virtual_dest_connections,
+        target_coords=target_coords, use_realtime=use_realtime, bus_only=bus_only,
+        initial_nodes=initial_nodes,
+    )
     
     # 探索結果があれば、メタデータ（出発日時、提案タイプなど）を付与して返す
     if candidates:
         for cand in candidates:
-            cand["departure_date"] = start_dt.strftime("%Y-%m-%dT%H:%M:%S")
+            cand["departure_date"] = departure_dt.strftime("%Y-%m-%dT%H:%M:%S")
             cand["is_future_suggestion"] = False
         return candidates
     

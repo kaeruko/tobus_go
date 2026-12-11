@@ -476,6 +476,7 @@ class TokyoRouteEngine:
                 use_realtime=use_realtime,
                 bus_only=False,
                 initial_nodes=initial_nodes,
+                journey_start_time=start_time,
             )
             print(
                 "[ROUTE_DEBUG] Tokyo primary search done: "
@@ -507,6 +508,7 @@ class TokyoRouteEngine:
                 use_realtime=use_realtime,
                 bus_only=False,
                 initial_nodes=initial_nodes,
+                journey_start_time=start_time,
             )
             print(
                 "[ROUTE_DEBUG] Tokyo fallback search done: "
