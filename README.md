@@ -510,3 +510,12 @@ if ($LASTEXITCODE -ne 0) { throw "explore content publication failed" }
 | 東京メトロの静的データ | [静的データ設計](docs/tokyo-metro-static-data.md) / [リリースロードマップ](docs/tokyo-metro-release-roadmap.md) |
 | 東京の経路性能 | [性能レビュー](docs/tokyo-route-performance-review.md) |
 | 英語表示 | [多言語負荷レビュー](docs/multilingual-load-review.md) |
+
+## Androidエミュレーターの言語設定画面を開く（韓国語版の確認など）
+
+```powershell
+adb -s emulator-5554 shell am start -a android.settings.LOCALE_SETTINGS
+if ($LASTEXITCODE -ne 0) { throw "open language settings failed" }
+```
+
+root 権限は不要。韓国語版を確認する場合は `한국어` → `대한민국`（`ko-KR`）を選び、言語一覧の一番上に移動してからアプリを起動する。日本語に戻す場合も同じコマンドで設定画面を開く。端末IDが異なる場合は `adb devices` で確認して明示的に置き換える。
