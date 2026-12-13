@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -64,6 +65,57 @@ void main() {
       maps.GoogleMapsFlutterPlatform.instance = oldMaps;
       launcher.UrlLauncherPlatform.instance = oldLauncher;
     });
+  });
+
+  testWidgets('walking map has no status banner while loading or after success', (
+    tester,
+  ) async {
+    final previous = ApiClient.httpClient;
+    addTearDown(() => ApiClient.httpClient = previous);
+    configureApiBase(Uri.parse('https://map-no-banner.example.test'));
+    const a = LatLng(35.071, 139.071);
+    const b = LatLng(35.072, 139.072);
+    final pending = Completer<http.Response>();
+    var requests = 0;
+    ApiClient.httpClient = MockClient((_) {
+      requests++;
+      return pending.future;
+    });
+    await tester.pumpWidget(CupertinoApp(
+      locale: const Locale('ja'),
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: CupertinoPageScaffold(child: RouteMapPreview(
+        points: const [a, b],
+        routeGeometry: [RouteMapSegment(kind: 'walk', points: const [a, b])],
+      )),
+    ));
+    await tester.pump();
+    expect(requests, 1);
+    void expectNoBanner() {
+      expect(find.byKey(const ValueKey('walk-geometry-status')), findsNothing);
+      expect(find.text('徒歩経路を取得中…'), findsNothing);
+      expect(find.textContaining('徒歩経路の参考表示'), findsNothing);
+    }
+    expectNoBanner();
+    expect(tester.widget<GoogleMap>(find.byType(GoogleMap)).polylines, isEmpty);
+    await tester.tap(find.byKey(const ValueKey('route-map-expand')));
+    await tester.pumpAndSettle();
+    expectNoBanner();
+    pending.complete(http.Response(jsonEncode({
+      'status': 'available',
+      'source': 'openstreetmap',
+      'points': [[a.latitude, a.longitude], [b.latitude, b.longitude]],
+    }), 200));
+    await tester.pumpAndSettle();
+    expectNoBanner();
+    expect(tester.widget<GoogleMap>(find.byType(GoogleMap).last).polylines.single.points, [a, b]);
+    await tester.tap(find.byKey(const ValueKey('expanded-route-map-back')));
+    await tester.pumpAndSettle();
+    expectNoBanner();
+    expect(tester.widget<GoogleMap>(find.byType(GoogleMap)).polylines.single.points, [a, b]);
+    expect(requests, 1);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('outdoor arrival keeps the dotted line and marker without a map overlay', (tester) async {
