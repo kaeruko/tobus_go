@@ -21,6 +21,7 @@ import 'package:toeigo/constants.dart';
 import 'package:toeigo/core/api_client.dart';
 import 'package:toeigo/l10n/app_localizations.dart';
 import 'package:toeigo/models/route_map_segment.dart';
+import 'package:toeigo/services/route_walk_display_controller.dart';
 import 'package:toeigo/widgets/route_map_preview.dart';
 
 class _RealHttp extends HttpOverrides {}
@@ -123,8 +124,9 @@ void main() {
   Future<void> mount(
     WidgetTester tester,
     String id,
-    List<RouteMapSegment> geometry,
-  ) async {
+    List<RouteMapSegment> geometry, {
+    RouteWalkDisplayController? controller,
+  }) async {
     await tester.pumpWidget(
       CupertinoApp(
         theme: const CupertinoThemeData(
@@ -150,6 +152,7 @@ void main() {
                   geometry.last.points.last,
                 ],
                 routeGeometry: geometry,
+                walkingDisplayController: controller,
                 height: 350,
                 showOpenButton: false,
                 showExpandButton: false,
@@ -192,7 +195,9 @@ void main() {
         ),
       ];
       final original = jsonEncode(geometry.map((s) => s.toJson()).toList());
-      await mount(tester, 'case-$i', geometry);
+      final controller = RouteWalkDisplayController(geometry: geometry);
+      addTearDown(controller.dispose);
+      await mount(tester, 'case-$i', geometry, controller: controller);
       // First frame does not wait for the API or draw the old straight walk.
       expect(
         tester.widget<GoogleMap>(find.byType(GoogleMap)).polylines,
@@ -203,8 +208,11 @@ void main() {
           () => Future<void>.delayed(const Duration(milliseconds: 25)),
         );
         await tester.pump();
-        if (find.text('徒歩経路を取得中…').evaluate().isEmpty) break;
+        if (controller.lines.containsKey(0)) break;
       }
+      expect(controller.lines.containsKey(0), isTrue,
+          reason: 'Walking API request did not finish');
+      expect(find.byKey(const ValueKey('walk-geometry-status')), findsNothing);
       final map = tester.widget<GoogleMap>(find.byType(GoogleMap));
       final available = row['response']['status'] == 'available';
       if (available) {
