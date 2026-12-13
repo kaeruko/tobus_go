@@ -476,12 +476,9 @@ class _RouteMapPreviewState extends State<RouteMapPreview> {
       // unverified geometry; do not substitute a straight line.
       return null;
     }
-    if (_walkLines.values.any((line) => line.arrivals.any((a) => a != null))) {
-      // Keep the explanation on the outdoor-arrival marker, not over the map.
-      // The destination marker and map/source attribution remain visible.
-      return null;
-    }
-    return l10n.walkGeometryReference;
+    // Keep the map unobstructed after walking geometry has finished loading.
+    // Station selection dialogs, arrival markers and attribution are unchanged.
+    return null;
   }
 
   Widget _toolbar(AppLocalizations l10n, LatLng center, double zoom) {
