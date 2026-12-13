@@ -461,26 +461,6 @@ class _RouteMapPreviewState extends State<RouteMapPreview> {
     };
   }
 
-  String? _walkStatusText(AppLocalizations l10n) {
-    final geometry = _routeGeometry;
-    if (geometry == null) return l10n.walkGeometrySchematic;
-    final pending = geometry.asMap().entries.where(
-      (e) => e.value.kind == 'walk' && e.value.source != 'openstreetmap',
-    );
-    if (pending.any((e) => !_walkLines.containsKey(e.key))) {
-      return l10n.walkGeometryLoading;
-    }
-    if (pending.any((e) => _walkLines[e.key]?.resolved != true)) {
-      // Temporary presentation-only mitigation: an unavailable walking line
-      // must not cover the map. Keep the original unavailable state and omit
-      // unverified geometry; do not substitute a straight line.
-      return null;
-    }
-    // Keep the map unobstructed after walking geometry has finished loading.
-    // Station selection dialogs, arrival markers and attribution are unchanged.
-    return null;
-  }
-
   Widget _toolbar(AppLocalizations l10n, LatLng center, double zoom) {
     const automaticTrial = bool.fromEnvironment('OSM_AUTO_STATION_ENTRANCES');
     final hasAutomaticIdentity = _routeGeometry?.any(
@@ -596,39 +576,11 @@ class _RouteMapPreviewState extends State<RouteMapPreview> {
   }
 
   Widget _overlay(AppLocalizations l10n, LatLng center, double zoom) {
-    final hasWalk = _routeGeometry?.any((s) => s.kind == 'walk') ?? false;
-    final walkStatus = hasWalk ? _walkStatusText(l10n) : null;
-    return Positioned.fill(
-      child: Padding(
-        padding: const EdgeInsets.all(8),
-        child: Column(
-          children: [
-            _toolbar(l10n, center, zoom),
-            const SizedBox(height: 4),
-            Expanded(
-              child: walkStatus != null
-                  ? Align(
-                      alignment: Alignment.bottomCenter,
-                      child: SingleChildScrollView(
-                        child: Container(
-                          key: const ValueKey('walk-geometry-status'),
-                          width: double.infinity,
-                          color: CupertinoColors.systemBackground.resolveFrom(
-                            context,
-                          ),
-                          padding: const EdgeInsets.all(6),
-                          child: Text(
-                            walkStatus,
-                            style: const TextStyle(fontSize: 12),
-                          ),
-                        ),
-                      ),
-                    )
-                  : const SizedBox(),
-            ),
-          ],
-        ),
-      ),
+    return Positioned(
+      top: 8,
+      left: 8,
+      right: 8,
+      child: _toolbar(l10n, center, zoom),
     );
   }
 
