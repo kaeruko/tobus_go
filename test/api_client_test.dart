@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -30,6 +31,32 @@ void main() {
     await ApiClient.post('/other', body: {'fixture': true});
     expect(paths, ['/route', '/other']);
   });
+
+  test(
+    'logs UTF-8 names in the POST preview without charset metadata',
+    () async {
+      final original = ApiClient.httpClient;
+      addTearDown(() => ApiClient.httpClient = original);
+      final body = {
+        'lines_en': ['都02 · Ikebukuro Sta.', '서울역'],
+      };
+      final encoded = jsonEncode(body);
+      ApiClient.httpClient = MockClient((request) async {
+        return http.Response.bytes(utf8.encode(encoded), 200);
+      });
+      final messages = <String>[];
+
+      final result = await runZoned(
+        () => ApiClient.post('/train/resolve-route-identities'),
+        zoneSpecification: ZoneSpecification(
+          print: (self, parent, zone, message) => messages.add(message),
+        ),
+      );
+
+      expect(result, body);
+      expect(messages, contains('[API] Body (first 100): $encoded'));
+    },
+  );
 
   test('advertises display capability only on Tokyo display GET', () async {
     final original = ApiClient.httpClient;

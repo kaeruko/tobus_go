@@ -205,8 +205,9 @@ class ApiClient {
         'POST $uri -> status: ${r.statusCode}, size: ${r.bodyBytes.length} bytes',
       );
 
-      if (r.body.isNotEmpty) {
-        final preview = r.body.length > 100 ? r.body.substring(0, 100) : r.body;
+      if (kDebugMode && r.bodyBytes.isNotEmpty) {
+        final body = utf8.decode(r.bodyBytes, allowMalformed: true);
+        final preview = String.fromCharCodes(body.runes.take(100));
         _log('Body (first 100): $preview');
       }
 

@@ -1,12 +1,28 @@
 import 'dart:convert';
 
+import 'package:flutter/cupertino.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:toeigo/constants.dart';
 import 'package:toeigo/core/api_client.dart';
+import 'package:toeigo/l10n/app_localizations.dart';
+import 'package:toeigo/models/trip_models.dart';
+import 'package:toeigo/pages/home_page.dart';
+import 'package:toeigo/providers/active_trip_provider.dart';
+import 'package:toeigo/providers/route_search_provider.dart';
 import 'package:toeigo/services/route_search_service.dart';
+import 'package:toeigo/widgets/route_card.dart';
+
+class _NoActiveTrip extends StateNotifier<AsyncValue<Trip?>>
+    implements ActiveTripNotifier {
+  _NoActiveTrip() : super(const AsyncData(null));
+
+  @override
+  Future<void> refresh() async {}
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -37,6 +53,7 @@ void main() {
   }) => {
     'id': 'Fastest',
     'lines': ['浅草線'],
+    'lines_en': ['Asakusa Line'],
     'rides': 1,
     'walking_distance_meters': 0,
     'walking_segment_count': 0,
@@ -49,8 +66,11 @@ void main() {
         'step_id': 'rail-1',
         'kind': 'rail',
         'title': '浅草線',
+        'title_en': 'Asakusa Line',
         'from_': '東日本橋',
+        'from_en': 'Higashi-nihombashi',
         'to': '蔵前',
+        'to_en': 'Kuramae',
         'minutes': 5,
         'meters': 0,
         'departure_time': '16:25',
@@ -121,6 +141,95 @@ void main() {
     'destination_label': '目的地',
     'walk_limit_m': 1000,
   };
+
+  for (final (locale, width, textScale) in [
+    (const Locale('ko'), 409.4, 1.0),
+    for (final locale in AppLocalizations.supportedLocales)
+      (locale, 320.0, 2.0),
+  ]) {
+    testWidgets(
+      'shows partial rail results in $locale at $width and ${textScale}x',
+      (tester) async {
+        await tester.binding.setSurfaceSize(Size(width, 800));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        ApiClient.resetWarmUpForTesting();
+        addTearDown(ApiClient.resetWarmUpForTesting);
+        final paths = <String>[];
+        ApiClient.httpClient = MockClient((request) async {
+          if (request.method == 'POST') paths.add(request.url.path);
+          final body = switch (request.url.path) {
+            '/warmup' => {'status': 'ready', 'city': 'tokyo'},
+            '/route' => {
+              'candidates': [railCandidate()],
+              'meta': {
+                ...meta(),
+                'destination_reachable': false,
+                'fallback_node_name': '蔵前',
+                'fallback_node_name_en': 'Kuramae',
+                'fallback_distance_m': 800,
+              },
+            },
+            '/train/resolve-route-identities' => {
+              'candidates': [railCandidate(tripId: '121603T0', routeId: '1')],
+              'rejections': [],
+            },
+            final path => throw StateError('Unexpected request: $path'),
+          };
+          return http.Response.bytes(utf8.encode(jsonEncode(body)), 200);
+        });
+        final container = ProviderContainer(
+          overrides: [
+            activeTripProvider.overrideWith((ref) => _NoActiveTrip()),
+          ],
+        );
+        addTearDown(container.dispose);
+        final notifier = container.read(routeSearchProvider.notifier);
+        notifier.setFrom('35.69,139.78', name: 'Higashi-nihombashi');
+        notifier.setTo('35.71,139.80', name: 'Destination');
+        notifier.setStartTime(DateTime(2026, 8, 15, 16));
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: CupertinoApp(
+              locale: locale,
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: TextScaler.linear(textScale)),
+                child: child!,
+              ),
+              home: const RouteSearchPage(title: 'Toei Go'),
+            ),
+          ),
+        );
+        final submit = find.byKey(const Key('route-search-submit'));
+        await tester.ensureVisible(submit);
+        await tester.tap(submit);
+        await tester.pumpAndSettle();
+
+        expect(paths, ['/route', '/train/resolve-route-identities']);
+        final l10n = lookupAppLocalizations(locale);
+        final title = find.text(l10n.fallbackTitle);
+        final scrollable = find.byWidgetPredicate(
+          (widget) =>
+              widget is Scrollable &&
+              widget.axisDirection == AxisDirection.down,
+        );
+        await tester.scrollUntilVisible(title, 240, scrollable: scrollable);
+        expect(tester.getRect(title).right, lessThan(width - 16));
+        expect(tester.widget<Text>(title).maxLines, isNull);
+        final card = find.byType(RouteCard);
+        await tester.scrollUntilVisible(card, 240, scrollable: scrollable);
+        expect(
+          tester.widget<RouteCard>(card).candidate.steps.single.tripId,
+          '121603T0',
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 
   test(
     'rail candidates are resolved to exact trip_id before route parsing',

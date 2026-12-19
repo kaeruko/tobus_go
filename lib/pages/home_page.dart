@@ -348,6 +348,7 @@ class RouteSearchPageState extends ConsumerState<RouteSearchPage> {
                             child: GestureDetector(
                               onTap: () => _showTimePicker(startTime),
                               child: Container(
+                                width: double.infinity,
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 12,
                                   vertical: 12,
@@ -365,8 +366,11 @@ class RouteSearchPageState extends ConsumerState<RouteSearchPage> {
                                     ),
                                   ),
                                 ),
-                                child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                child: Wrap(
+                                  alignment: WrapAlignment.spaceBetween,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  spacing: 12,
+                                  runSpacing: 4,
                                   children: [
                                     Text(
                                       l10n.departureDateTime,
@@ -969,17 +973,20 @@ class _FallbackNotice extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Icon(
                 CupertinoIcons.exclamationmark_triangle_fill,
                 color: CupertinoColors.systemOrange,
               ),
               const SizedBox(width: 8),
-              Text(
-                l10n.fallbackTitle,
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  color: CupertinoColors.activeOrange,
+              Flexible(
+                child: Text(
+                  l10n.fallbackTitle,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    color: CupertinoColors.activeOrange,
+                  ),
                 ),
               ),
             ],
