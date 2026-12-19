@@ -52,6 +52,7 @@ class LambdaCompiledAssets:
     prebuilt_path: str
     compiled_state_path: str
     source_sha256: str
+    rebuild_bus_topology: bool = False
 
 
 def sha256_file(path: str) -> str:
@@ -441,6 +442,14 @@ def download_compiled_lambda_assets(data_dir: str = "/tmp/data") -> LambdaCompil
 
     os.makedirs(data_dir, exist_ok=True)
     prebuilt_key = os.getenv("S3_PREBUILT_KEY", "app_data.pkl")
+    graph_sha256 = prebuilt_key_sha256(prebuilt_key)
+    rebuild_bus_topology = False
+    if "bus_topology" in manifest:
+        from toei_gtfs_topology import topology_from_manifest
+
+        rebuild_bus_topology = topology_from_manifest(manifest, graph_sha256)
+        if expected_source_sha256 != source_sha256 or not state_key.startswith("gtfs/toei/manifests/"):
+            raise CompiledGtfsStateError("GTFS topology requires an immutable manifest and the exact source pin")
     prebuilt_path = os.path.join(data_dir, "app_data.pkl")
     compiled_state_path = os.path.join(
         data_dir,
@@ -455,7 +464,6 @@ def download_compiled_lambda_assets(data_dir: str = "/tmp/data") -> LambdaCompil
             raise CompiledGtfsStateError(
                 f"Could not download app_data.pkl from S3 key {prebuilt_key}"
             ) from error
-    graph_sha256 = prebuilt_key_sha256(prebuilt_key)
     if graph_sha256 is not None and sha256_file(prebuilt_path) != graph_sha256:
         raise CompiledGtfsStateError("Downloaded API graph checksum does not match its key")
 
@@ -479,5 +487,6 @@ def download_compiled_lambda_assets(data_dir: str = "/tmp/data") -> LambdaCompil
         prebuilt_path=prebuilt_path,
         compiled_state_path=compiled_state_path,
         source_sha256=source_sha256,
+        rebuild_bus_topology=rebuild_bus_topology,
     )
 

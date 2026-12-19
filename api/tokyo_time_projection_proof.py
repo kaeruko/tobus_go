@@ -79,6 +79,9 @@ _CONTRACT_OBJECTS = {
 # proof still covers suffixes from one physical start. With initial_nodes unset,
 # the search offers the same single zero-resource label and uses the same
 # transition rules after seeding.
+# GTFS-generated bus nodes opt into exact occurrence matching. The reviewed
+# legacy transition branches are unchanged without either GTFS node attribute;
+# the proof below explicitly rejects occurrence-based graphs and managers.
 # Ignore only Python 3.12's added empty type_params field, not executable code.
 _REVIEWED_AST_SHA256 = {
     "forward.search_labels": "7d337b1cbda6a90d01ac8418b809c7aa05fe62b1178a07d21723d17ca6d06bb0",
@@ -91,7 +94,7 @@ _REVIEWED_AST_SHA256 = {
     "walking.walk_edge_elapsed_minutes": "bdfc8fa53f5a47b64b3bf90f59a80aa26585223eac586abf32117b2e36adea1f",
     "walking.walk_edge_is_available": "9d1170a0dae0605fb54f02448bf9c96b30844ce90b0ee2a5f8dcf6425f0d8685",
     "walking.walk_edge_resource_meters": "f57db94431c491f7719899c8202d70e38bf7a7c526667bc3cda5451b98d41fc9",
-    "timetable": "a4421f994332d61c2b83d42b6fbd277259b353db2b010c695c6865d689351055",
+    "timetable": "ebc060cbbb9679fae5fe241091ffb78970f96769f56a77beb27158623b716649",
     "rounding": "7598a5971723c1a49e770519129d0aeb8c8d28d0594931ee1126fb7ce158fe32",
     "TimeBounds": "6c5a77b3aa915378b64d3aba8aea6a12f86e9dd10282134cdb9e61e0248ec914",
     "GtfsRepository.get_stop_time_boarding": "8f1916cb58100ae85244de3592392df92ee9c537567106891650809bee0127fe",
@@ -507,6 +510,12 @@ def verify_static_time_projection(projection, inputs, bounds, guard, target, vir
             or choices._has_rail_data is not True or choices._has_bus_data is not True
             or choices.can_wait_offboard is not True):
         _stop("noncanonical_or_realtime_provider")
+    if hasattr(choices.manager, "gtfs_bus_trip_patterns"):
+        _stop("gtfs_occurrence_topology_not_in_proof_domain")
+    for _, node in graph.nodes(data=True):
+        check_deadline()
+        if "gtfs_stop_position" in node or "gtfs_route_id" in node:
+            _stop("gtfs_occurrence_topology_not_in_proof_domain")
     _check_reviewed_contract(choices, check_deadline)
     if (projection.walk_speed != 80.0 or projection.rail_boarding_minutes != 2.0
             or choices.rail_boarding_minutes != 2):

@@ -12,7 +12,7 @@ from pathlib import Path
 MODULES = (
     "gtfs_refresh", "gtfs_refresh_compiled", "gtfs_loader", "gtfs_state",
     "tokyo_static_compatibility", "tokyo_timetable_choices",
-    "toei_engine", "route_engine", "reviewed_walk_time", "walking_access",
+    "toei_engine", "toei_gtfs_topology", "route_engine", "reviewed_walk_time", "walking_access",
     "tokyo_route_signatures", "tokyo_route_geometry",
     "gtfs_observability", "production_health_probe",
 )

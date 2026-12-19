@@ -98,6 +98,20 @@ class StaticTimeProjectionProofTest(unittest.TestCase):
                     start=bus._phys("A") if scope == "bus_only_rail_excluded" else rail._physical("P"),
                     mode="time", scope=scope)
 
+    def test_gtfs_occurrence_graph_is_outside_the_legacy_proof_domain(self):
+        for marker in ("gtfs_stop_position", "gtfs_route_id"):
+            with self.subTest(marker=marker):
+                case = self.case()
+                graph = case["projection"].graph
+                node = next(iter(graph.nodes.values()))
+                with patch.dict(node, {marker: 0}):
+                    with self.assertRaisesRegex(RouteContractError, "gtfs_occurrence_topology_not_in_proof_domain"):
+                        proof.verify_static_time_projection(**case)
+        case = self.case()
+        with patch.object(case["projection"].choices.manager, "gtfs_bus_trip_patterns", {}, create=True):
+            with self.assertRaisesRegex(RouteContractError, "gtfs_occurrence_topology_not_in_proof_domain"):
+                proof.verify_static_time_projection(**case)
+
     def test_all_destinations_scopes_profiles_preserve_guard_and_do_not_call_prior_gates(self):
         import tokyo_bound_projection_audit as graph_audit
         import tokyo_rail_interval_audit as rail_audit

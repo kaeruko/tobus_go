@@ -2,6 +2,8 @@
 
 更新Lambdaは公式ODPTのZIPを条件付きGETし、ZIPとcompiled state v2を検証する。本番と同じハッシュの `app_data.pkl` に対し、路線ID・停留所ID・方向付き隣接区間を双方向に照合する。停車順を変える更新では、[都営バス静的トポロジー更新](toei-bus-static-release.md)の手順でグラフ側も更新する。
 
+GTFS由来の停車順へ移行する構成、固定manifestの切り替え、検証結果は [都営バス探索グラフのGTFS移行検証](toei-gtfs-topology-migration-2026-12-14.md) を参照。
+
 ## 保存先と公開順序
 
 - raw ZIPは `gtfs/toei/versions/<source-sha256>.zip`、新規のcompiled stateは `gtfs/toei/compiled/v2/<source-sha256>/<compiled-sha256>.pkl.gz` に条件付きで保存する。既存オブジェクトを再利用する前に実データのSHA-256を照合する。旧形式のcompiledキーは既存manifestから引き続き読み込める。

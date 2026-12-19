@@ -12,6 +12,7 @@ from gtfs_state import (
     publish_compiled_repository,
 )
 from toei_engine import SpatialIndex, ensure_train_run_metadata
+from toei_gtfs_topology import rebuild_toei_bus_topology
 from tokyo_route_engine import TokyoRouteEngine
 from tokyo_osm_walk import loaded_network, network_required
 from tokyo_static_compatibility import load_tokyo_prebuilt, validate_toei_bus_graph_gtfs
@@ -84,6 +85,10 @@ def _initialize_lambda(app) -> None:
         assets.compiled_state_path,
         expected_source_sha256=assets.source_sha256,
     )
+    if assets.rebuild_bus_topology:
+        started = time.monotonic()
+        counts = rebuild_toei_bus_topology(graph, manager, staged)
+        print(f"[INFO] Toei Bus GTFS topology generated in {time.monotonic() - started:.3f}s: {counts}")
     compatibility = validate_toei_bus_graph_gtfs(graph, manager, staged)
     print(
         "[INFO] Toei Bus ODPT/GTFS topology validated: "

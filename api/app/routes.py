@@ -1096,6 +1096,8 @@ def register_routes(app):
 
         uses_gtfs_route = route_id in gtfs_repo.routes
         uses_gtfs_pole = pole_id in gtfs_repo.stops
+        response_ids = pole_id, route_id, target_pole_id
+        translated_odpt_ids = False
         if uses_gtfs_route != uses_gtfs_pole:
             raise HTTPException(
                 400,
@@ -1109,6 +1111,20 @@ def register_routes(app):
                     "pole_id": pole_id,
                 },
             )
+
+        if not uses_gtfs_route and hasattr(tm, "gtfs_bus_route_ids"):
+            if pattern_trip_id is not None or preferred_pattern_trip_id is not None or include_stop_cluster:
+                raise HTTPException(400, detail={"code": "bus_timetable_pattern_trip_requires_gtfs",
+                    "message": "pattern trip selectors require GTFS route and stop IDs"})
+            route_matches = tm.gtfs_bus_route_ids.get(route_id, set())
+            gtfs_pole = tm.gtfs_bus_pole_ids.get(pole_id)
+            gtfs_target = tm.gtfs_bus_pole_ids.get(target_pole_id) if target_pole_id else None
+            if len(route_matches) != 1 or gtfs_pole is None or (target_pole_id and gtfs_target is None):
+                raise HTTPException(400, detail={"code": "bus_timetable_odpt_identity_unmapped",
+                    "message": "ODPT route and stop IDs must resolve uniquely in the active GTFS"})
+            route_id, = route_matches
+            pole_id, target_pole_id = gtfs_pole, gtfs_target
+            uses_gtfs_route = translated_odpt_ids = True
 
         if uses_gtfs_route:
             if target_pole_id and target_pole_id not in gtfs_repo.stops:
@@ -1149,6 +1165,11 @@ def register_routes(app):
                 delay_min=tm.bus_realtime_delays.get(route_id, 0.0),
                 graph=g,
             )
+            if translated_odpt_ids:
+                for destination in destinations:
+                    stop = destination["destination_pole_id"]
+                    if stop is not None:
+                        destination["destination_pole_id"] = tm.gtfs_bus_poles_by_id[stop]
         else:
             if (
                 pattern_trip_id is not None
@@ -1236,13 +1257,13 @@ def register_routes(app):
                 destinations.append(destination)
 
         return {
-            "pole_id": pole_id,
+            "pole_id": response_ids[0],
             "pole_name": pole_name,
             "pole_name_en": pole_name_en,
-            "route_id": route_id,
+            "route_id": response_ids[1],
             "day_type": str(service_day_type),
             "time": time,
-            "target_pole_id": target_pole_id,
+            "target_pole_id": response_ids[2],
             "include_all": include_all,
             "destinations": destinations,
         }

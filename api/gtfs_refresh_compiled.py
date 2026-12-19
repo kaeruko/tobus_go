@@ -6,6 +6,7 @@ import logging
 import os
 import shutil
 import tempfile
+import time
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from typing import Any
@@ -41,6 +42,7 @@ from tokyo_static_compatibility import (
     load_tokyo_prebuilt,
     validate_toei_bus_graph_gtfs,
 )
+from toei_gtfs_topology import rebuild_toei_bus_topology, topology_from_manifest
 from production_health_probe import ProbeFailure
 
 
@@ -183,6 +185,7 @@ class GraphCheckedPublication:
         self.graph_sha256 = prebuilt_key_sha256(self.graph_key)
         if not self.graph_sha256 or self.variables.get("S3_BUCKET_NAME") != self.store.bucket_name:
             raise GtfsRefreshError("API Lambda must use a content-addressed graph in the data bucket")
+        self.rebuild_bus_topology = topology_from_manifest(active.data, self.graph_sha256)
         if (
             self.variables.get("GTFS_DATA_VERSION") != active.data["sha256"]
             or self.variables.get("S3_GTFS_STATE_KEY") != self._snapshot_key(active.payload)
@@ -217,6 +220,8 @@ class GraphCheckedPublication:
                 raise GtfsRefreshError(f"Immutable GTFS object checksum mismatch: {key}") from error
 
     def publish(self, state, artifact):
+        if self.rebuild_bus_topology:
+            state["bus_topology"] = self.active.data["bus_topology"]
         repository = GtfsRepository("toei_bus")
         if sha256_file(artifact.path) != state["compiled_state_sha256"]:
             raise GtfsRefreshError("Candidate compiled GTFS file checksum mismatch")
@@ -233,6 +238,10 @@ class GraphCheckedPublication:
                 raise GtfsRefreshError("API graph checksum does not match its content-addressed key")
             data = load_tokyo_prebuilt(graph_path)
             try:
+                if self.rebuild_bus_topology:
+                    started = time.monotonic()
+                    counts = rebuild_toei_bus_topology(data["G"], data["TM"], repository)
+                    print(f"GTFS topology generated in {time.monotonic() - started:.3f}s: {counts}", flush=True)
                 validate_toei_bus_graph_gtfs(data["G"], data["TM"], repository)
             except TokyoStaticCompatibilityError as error:
                 error.gtfs_candidate_sha256 = state["sha256"]
@@ -526,7 +535,7 @@ def lambda_handler(event, context):
         if probe_url:
             try:
                 active = _load_state_json(store)
-                is_rejection = isinstance(error, TokyoStaticCompatibilityError) and error.report is not None
+                is_rejection = isinstance(error, TokyoStaticCompatibilityError) and getattr(error, "gtfs_candidate_sha256", None) is not None
                 record_outcome(
                     store, "rejected" if is_rejection else "failed",
                     active_sha256=active.data["sha256"] if active else None,

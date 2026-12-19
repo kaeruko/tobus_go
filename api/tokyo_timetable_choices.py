@@ -328,6 +328,12 @@ class TimetableChoices:
         line_id = str(self._line_id(line_node))
         if not line_id.startswith("buspat:"):
             return None
+        exact = self.graph.nodes.get(line_node, {}).get("gtfs_stop_position")
+        if exact is not None:
+            stops = self.manager.gtfs_bus_patterns[line_id]
+            if stops[exact] != self._stop_id(line_node[1]):
+                raise RuntimeError(f"GTFS pattern occurrence disagrees with the graph: {line_node!r}")
+            return stops[-1]
         cached = self._bus_pattern_terminals.get(line_id)
         if cached is not None:
             terminal_stop_id, pattern_nodes = cached
@@ -431,7 +437,14 @@ class TimetableChoices:
         line_id = self._line_id(node)
         if line_id in self._line_route_cache:
             return self._line_route_cache[line_id]
-        raw = self.graph.nodes[node].get("route_id")
+        attrs = self.graph.nodes[node]
+        if "gtfs_route_id" in attrs:
+            route = attrs["gtfs_route_id"]
+            if route not in self.repository.routes:
+                raise RuntimeError(f"GTFS route identity does not resolve: {route!r}")
+            self._line_route_cache[line_id] = route
+            return route
+        raw = attrs.get("route_id")
         route = raw if raw in getattr(self.repository, "routes", {}) else None
         if route is None:
             display = self.graph.nodes[node].get("disp") or ""
@@ -484,10 +497,12 @@ class TimetableChoices:
         if key in self._bus_boarding_compatibility:
             return self._bus_boarding_compatibility[key]
 
+        occurrence = self.graph.nodes[v].get("gtfs_stop_position")
         trip = self.repository.trips.get(trip_id)
         run = None
         if (
             trip
+            and (occurrence is None or self.manager.gtfs_bus_trip_patterns[trip_id] == self._line_id(v))
             and (
                 self.active_services is None
                 or trip.get("service_id") in self.active_services
@@ -499,7 +514,9 @@ class TimetableChoices:
                 or candidate.stops[-1].stop_id == required_terminal_stop_id
             ):
                 position = self._positions[("bus", candidate.run_id)].get(sequence)
-                if position is not None and position + 1 < len(candidate.stops):
+                if position is not None and position + 1 < len(candidate.stops) and (
+                    occurrence is None or position == occurrence
+                ):
                     pickup, _ = self.repository.get_stop_time_boarding(
                         trip_id, sequence
                     )
@@ -665,6 +682,10 @@ class TimetableChoices:
                 return self._cached_concrete_board_options(u, v, ready_minute, self._rail_options)
             return self._fallback_options(u, v, ready_minute, mode)
         if mode == "bus":
+            if "gtfs_stop_position" in self.graph.nodes[v]:
+                if self.repository is None or self._bus_route(v) is None or self._stop_id(u[1]) is None:
+                    raise RuntimeError(f"Missing GTFS boarding identity: {u!r} -> {v!r}")
+                return self._cached_concrete_board_options(u, v, ready_minute, self._bus_options)
             if self.repository is not None and getattr(self.repository, "trips", {}):
                 # A canonical GTFS graph can use exact bus data even with a
                 # small injected manager that only models train clocks.
@@ -708,6 +729,10 @@ class TimetableChoices:
             departure, arrival = current.departure + delay, following.arrival + delay
         else:
             if current.stop_id != self._stop_id(u[1]) or following.stop_id != self._stop_id(v[1]):
+                return ()
+            occurrence = self.graph.nodes[u].get("gtfs_stop_position")
+            if occurrence is not None and (occurrence != position or
+                    self.graph.nodes[v].get("gtfs_stop_position") != position + 1):
                 return ()
             board = run.stops[self._positions[("bus", state.run_id)][state.board_sequence]]
             delay = state.departure_minute - board.departure

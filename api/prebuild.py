@@ -1,6 +1,8 @@
 import json
 import os
 import sys
+import tempfile
+from copy import copy
 from pathlib import Path
 import time
 
@@ -13,6 +15,9 @@ except ImportError:
 from toei_engine import build_graph, TimetableManager, SpatialIndex
 from app.runtime import _paths
 from gtfs_loader import GtfsRepository
+from gtfs_refresh import validate_gtfs_zip
+from gtfs_state import build_compiled_state_from_zip, load_compiled_state
+from toei_gtfs_topology import GTFS_TOPOLOGY_SCHEMA, rebuild_toei_bus_topology
 from tokyo_static_compatibility import (
     validate_release_sources,
     validate_toei_bus_graph_gtfs,
@@ -58,6 +63,24 @@ def validate_train_weekend(data_dir):
     if not (has_separate or has_combined):
         raise RuntimeError("Weekend train timetable is missing. Refuse to build app_data.pkl")
 
+
+def validate_rebuildable_bus_base(graph, manager, source_zip, source_sha256):
+    validate_gtfs_zip(source_zip)
+    with tempfile.TemporaryDirectory(prefix="toei-prebuild-gtfs-") as temporary:
+        artifact = build_compiled_state_from_zip(
+            source_zip, source_sha256=source_sha256, output_path=os.path.join(temporary, "state.pkl.gz"),
+        )
+        repository = GtfsRepository("toei_bus")
+        load_compiled_state(repository, artifact.path, expected_source_sha256=source_sha256,
+                            expected_record_counts=artifact.record_counts)
+    # The published base retains its reviewed ODPT identifiers and geometry.
+    # Exercise the same rebuild used by Lambda before writing that base.
+    staged_graph = graph.copy()
+    staged_manager = copy(manager)
+    rebuild_toei_bus_topology(staged_graph, staged_manager, repository)
+    return validate_toei_bus_graph_gtfs(staged_graph, staged_manager, repository)
+
+
 def main():
     print("=== Pre-building Assets for Lambda ===")
     start_time = time.time()
@@ -68,6 +91,13 @@ def main():
         "PREBUILT_OUTPUT", os.path.join(data_dir, "app_data.pkl")
     )
     os.environ["DATA_DIR"] = data_dir
+    bus_topology_source = os.getenv("TOEI_BUS_TOPOLOGY_SOURCE", "odpt")
+    if bus_topology_source not in {"odpt", "gtfs"}:
+        raise RuntimeError("TOEI_BUS_TOPOLOGY_SOURCE must be odpt or gtfs")
+    gtfs_zip = os.getenv("TOEI_GTFS_ZIP")
+    gtfs_sha = os.getenv("TOEI_GTFS_SHA256")
+    if bus_topology_source == "gtfs" and (not gtfs_zip or not gtfs_sha):
+        raise RuntimeError("GTFS topology validation requires TOEI_GTFS_ZIP and TOEI_GTFS_SHA256")
 
     release_manifest_path = os.getenv(
         "TOEI_BUS_RELEASE_MANIFEST",
@@ -143,11 +173,13 @@ def main():
         print("OSM walking network:", bind_network(g, network, p["WALK_RAD"]))
     tm.build_name_index(g)
 
-    toei_gtfs_dir = os.getenv(
-        "TOEI_GTFS_DIR", os.path.join(p["DATA_DIR"], "ToeiBus-GTFS")
-    )
-    toei_gtfs = GtfsRepository("toei_bus").load_data(toei_gtfs_dir)
-    compatibility = validate_toei_bus_graph_gtfs(g, tm, toei_gtfs)
+    if bus_topology_source == "gtfs":
+        compatibility = validate_rebuildable_bus_base(g, tm, gtfs_zip, gtfs_sha)
+        release_inputs["bus_topology_validation"] = {"schema": GTFS_TOPOLOGY_SCHEMA, "gtfs_sha256": gtfs_sha}
+    else:
+        toei_gtfs_dir = os.getenv("TOEI_GTFS_DIR", os.path.join(p["DATA_DIR"], "ToeiBus-GTFS"))
+        toei_gtfs = GtfsRepository("toei_bus").load_data(toei_gtfs_dir)
+        compatibility = validate_toei_bus_graph_gtfs(g, tm, toei_gtfs)
     print(
         "Toei Bus ODPT/GTFS topology validated: "
         f"adjacencies={compatibility.graph_adjacencies}"
