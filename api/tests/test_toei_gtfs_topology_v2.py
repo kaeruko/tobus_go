@@ -1,7 +1,10 @@
 import copy
 import datetime as dt
+import os
 import pathlib
 import pickle
+import subprocess
+import sys
 import tempfile
 import unittest
 from types import SimpleNamespace
@@ -78,6 +81,31 @@ def day(repo, value):
 
 
 class ToeiGtfsNativeGraphTest(unittest.TestCase):
+    def test_rail_pickle_is_stable_across_hash_seeds(self):
+        script = """
+import hashlib
+import pickle
+from toei_gtfs_topology_v2 import _rail_manager
+from toei_engine import TimetableManager
+
+source = TimetableManager()
+source.tokyo_metro_run_metadata = {"run": "weekday"}
+source.tokyo_metro_service_calendar = {"weekday": [True, False]}
+source.tokyo_metro_feed_version = "20261230"
+manager = _rail_manager(source)
+print(hashlib.sha256(pickle.dumps(manager, protocol=5)).hexdigest())
+"""
+
+        def fingerprint(seed):
+            output = subprocess.check_output(
+                [sys.executable, "-c", script],
+                cwd=pathlib.Path(__file__).resolve().parents[1],
+                env={**os.environ, "PYTHONHASHSEED": str(seed)},
+            )
+            return output.splitlines()[-1]
+
+        self.assertEqual(fingerprint(1), fingerprint(42))
+
     def setUp(self):
         self.legacy, self.manager, self.a, self.b, self.c = legacy_fixture()
         self.base = extract_rail_base(self.legacy)

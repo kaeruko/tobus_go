@@ -195,7 +195,7 @@ def _rail_manager(source):
     unknown = set(vars(source)) - allowed
     if unknown:
         _fail(f"Unclassified legacy manager attributes: {sorted(unknown)!r}")
-    for name in _RAIL_MANAGER_FIELDS:
+    for name in sorted(_RAIL_MANAGER_FIELDS):
         if hasattr(source, name):
             setattr(target, name, getattr(source, name))
     return target
