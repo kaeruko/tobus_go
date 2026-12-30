@@ -8,6 +8,9 @@ from dataclasses import dataclass
 
 logger = logging.getLogger(__name__)
 
+LEGACY_GTFS_SCHEMA_VERSION = 2
+TOEI_GTFS_SCHEMA_VERSION = 3
+
 
 def _time_to_minute(value: str) -> int:
     """Convert a GTFS time (including 24:xx and later) to service-day minutes."""
@@ -108,10 +111,17 @@ class GtfsRepository:
     # __init__. They are not shared mutable data.
     feed_id = "default"
     source_dir: str | None = None
+    schema_version = LEGACY_GTFS_SCHEMA_VERSION
     REQUIRED_FILES = ("stops.txt", "routes.txt", "trips.txt", "stop_times.txt")
 
-    def __init__(self, feed_id: str = "default"):
+    def __init__(self, feed_id: str = "default", *, schema_version: int = LEGACY_GTFS_SCHEMA_VERSION):
         self.feed_id = _validate_feed_id(feed_id)
+        if type(schema_version) is not int or schema_version not in (
+                LEGACY_GTFS_SCHEMA_VERSION, TOEI_GTFS_SCHEMA_VERSION):
+            raise ValueError(f"Unsupported GTFS schema_version={schema_version!r}")
+        if schema_version == TOEI_GTFS_SCHEMA_VERSION and self.feed_id != "toei_bus":
+            raise ValueError("GTFS schema v3 is currently supported only for toei_bus")
+        self.schema_version = schema_version
         self.source_dir = None
         self._reset_data()
 
@@ -127,6 +137,13 @@ class GtfsRepository:
         self.service_exceptions = defaultdict(dict)
         self._active_service_cache = {}
         self.is_loaded = False
+        self.input_validation = None
+
+    def timetable_key(self, route_id: str, stop_id: str):
+        """Exact index key for the explicitly selected input contract."""
+        if self.schema_version == TOEI_GTFS_SCHEMA_VERSION:
+            return route_id, stop_id
+        return f"{route_id}|{stop_id}"
 
     def qualified_id(self, source_id: str) -> str:
         if not isinstance(source_id, str) or not source_id:
@@ -175,6 +192,19 @@ class GtfsRepository:
             raise FileNotFoundError(
                 f"GTFS feed {self.feed_id!r} is missing required files: {', '.join(missing)}"
             )
+
+        if self.schema_version == TOEI_GTFS_SCHEMA_VERSION:
+            # Explicit migration mode only; the deployed v2 path does not
+            # import schema-v3 code or guess missing fields from an old state.
+            from toei_gtfs_input import read_toei_gtfs
+
+            payload, validation = read_toei_gtfs(source_dir)
+            self.__dict__.update(payload)
+            self.input_validation = validation
+            self._active_service_cache = {}
+            self.source_dir = source_dir
+            self.is_loaded = True
+            return self
 
         trips = {}
         stop_times = defaultdict(dict)
@@ -448,7 +478,7 @@ class GtfsRepository:
         required_stop_ids: list[str] | tuple[str, ...] | None = None,
         required_terminal_stop_id: str | None = None,
     ) -> GtfsTripLeg | None:
-        schedule = self.timetable_index.get(f"{route_id}|{origin_stop_id}")
+        schedule = self.timetable_index.get(self.timetable_key(route_id, origin_stop_id))
         if not schedule:
             return None
 
@@ -511,7 +541,7 @@ class GtfsRepository:
         return self.route_name_to_id.get(short_name)
 
     def find_trip_id(self, route_id: str, stop_id: str, time_str: str) -> str | None:
-        key = f"{route_id}|{stop_id}"
+        key = self.timetable_key(route_id, stop_id)
         schedule = self.timetable_index.get(key)
         if not schedule:
             return None

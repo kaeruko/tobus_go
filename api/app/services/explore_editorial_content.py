@@ -482,6 +482,17 @@ def read_authoring_groups(
     csv_path: Path,
     images_dir: Path,
 ) -> list[dict[str, Any]]:
+    return _read_authoring_groups(csv_path, images_dir)
+
+
+def read_authoring_references(csv_path: Path) -> list[dict[str, Any]]:
+    """Offline migration audit only: validate CSV and references, not image bytes."""
+    return _read_authoring_groups(csv_path, None)
+
+
+def _read_authoring_groups(
+    csv_path: Path, images_dir: Path | None,
+) -> list[dict[str, Any]]:
     if not csv_path.is_file():
         raise ExploreContentNotFoundError(f"CSV was not found: {csv_path}")
 
@@ -572,11 +583,12 @@ def read_authoring_groups(
 
             if image:
                 filename = validate_image_name(image)
-                image_path = images_dir / filename
-                if not image_path.is_file():
-                    raise ExploreContentError(
-                        f"CSV row {row_number}: image was not found: {image_path}"
-                    )
+                if images_dir is not None:
+                    image_path = images_dir / filename
+                    if not image_path.is_file():
+                        raise ExploreContentError(
+                            f"CSV row {row_number}: image was not found: {image_path}"
+                        )
                 if filename in seen_images_by_key[key]:
                     raise ExploreContentError(
                         f"CSV row {row_number}: duplicate image {filename!r} "
@@ -592,7 +604,7 @@ def read_authoring_groups(
                     }
                 )
 
-    if images_dir.exists():
+    if images_dir is not None and images_dir.exists():
         unexpected = sorted(
             path.name
             for path in images_dir.iterdir()
@@ -605,7 +617,7 @@ def read_authoring_groups(
                 "unreferenced files exist in images directory: "
                 + ", ".join(unexpected)
             )
-    elif referenced_images:
+    elif images_dir is not None and referenced_images:
         raise ExploreContentError(f"images directory was not found: {images_dir}")
 
     return [

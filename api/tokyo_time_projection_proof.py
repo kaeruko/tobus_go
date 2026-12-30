@@ -33,7 +33,7 @@ import toei_engine as engine
 import tokyo_search_labels as integration
 import tokyo_timetable_choices as timetable
 import transit_search_labels as forward
-from gtfs_loader import GtfsRepository
+from gtfs_loader import LEGACY_GTFS_SCHEMA_VERSION, GtfsRepository
 from tokyo_dataset_rail_choices import _source_digest
 from tokyo_destination_bounds_audit import (
     CommonIntervalInputs, CommonProjection, _digest_rows, _graph_digest,
@@ -82,10 +82,14 @@ _CONTRACT_OBJECTS = {
 # GTFS-generated bus nodes opt into exact occurrence matching. The reviewed
 # legacy transition branches are unchanged without either GTFS node attribute;
 # the proof below explicitly rejects occurrence-based graphs and managers.
+# Phase 4c: the v3 drop-off gate can only remove alighting transitions.
+# In the legacy domain the callback always returns the same numeric duration,
+# the suffix still compares stop IDs, and the departure key remains route|stop.
+# Both this proof and the independent search audit exclude the new provider.
 # Ignore only Python 3.12's added empty type_params field, not executable code.
 _REVIEWED_AST_SHA256 = {
-    "forward.search_labels": "7d337b1cbda6a90d01ac8418b809c7aa05fe62b1178a07d21723d17ca6d06bb0",
-    "integration.search_labels": "75c9fc92d8d2ad265daec8914a58dff9d80571cfc93e7ae6df0d5a25f4d8016d",
+    "forward.search_labels": "3d1a9108fa18ecbfd24c79fde33aa354a41474b0626fbc4a08b069580a19376a",
+    "integration.search_labels": "6d616ba9b7779a9f7bfcd921703abedf9931032ad7d544e91c076f107551aa76",
     "integration._alight_minutes": "b12f86c9f461e9269ec5df73c7c1456f8ace23fcf425e1db6260344110d50bf7",
     "engine._tokyo_label_search": "2dc1334b171a279055810a3b22a78e8f092b4b9eb4f055820645d7b039359015",
     "engine.advance_time": "d8323f8f8046a46d1f35bb46f0c7cf586ed9a446163e3d12b15585dee484dcf9",
@@ -94,7 +98,7 @@ _REVIEWED_AST_SHA256 = {
     "walking.walk_edge_elapsed_minutes": "bdfc8fa53f5a47b64b3bf90f59a80aa26585223eac586abf32117b2e36adea1f",
     "walking.walk_edge_is_available": "9d1170a0dae0605fb54f02448bf9c96b30844ce90b0ee2a5f8dcf6425f0d8685",
     "walking.walk_edge_resource_meters": "f57db94431c491f7719899c8202d70e38bf7a7c526667bc3cda5451b98d41fc9",
-    "timetable": "ebc060cbbb9679fae5fe241091ffb78970f96769f56a77beb27158623b716649",
+    "timetable": "303a1fe7ee583c4fcbed5d198b91b7865f8ff62e87ade08664e933f2f7d5a205",
     "rounding": "7598a5971723c1a49e770519129d0aeb8c8d28d0594931ee1126fb7ce158fe32",
     "TimeBounds": "6c5a77b3aa915378b64d3aba8aea6a12f86e9dd10282134cdb9e61e0248ec914",
     "GtfsRepository.get_stop_time_boarding": "8f1916cb58100ae85244de3592392df92ee9c537567106891650809bee0127fe",
@@ -136,6 +140,9 @@ def _ast_digest(value):
 
 
 def _check_reviewed_contract(choices, checkpoint):
+    if (choices._direct_bus_gtfs is not False
+            or choices.repository.schema_version != LEGACY_GTFS_SCHEMA_VERSION):
+        _stop("native_gtfs_outside_legacy_proof_domain")
     current = {
         "forward.search_labels": forward.search_labels,
         "integration.search_labels": integration.search_labels,

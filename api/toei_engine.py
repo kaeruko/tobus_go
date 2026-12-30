@@ -238,7 +238,7 @@ from collections import defaultdict
 from functools import lru_cache
 from datetime import datetime as dt_class # datetime.datetimeと競合しないようにalias
 from google.transit import gtfs_realtime_pb2
-from gtfs_loader import gtfs_repo
+from gtfs_loader import gtfs_repo, TOEI_GTFS_SCHEMA_VERSION
 from route_engine import RouteContractError, RouteSearchLimitError
 from reviewed_walk_time import (
     ReviewedWalkingLink,
@@ -330,6 +330,24 @@ def _gtfs_stop_id(pole_id) -> str | None:
     if not match:
         return None
     return f"{int(match.group(1)):04d}-{int(match.group(2)):02d}"
+
+
+def _native_toei_bus_graph(G):
+    native = G.graph.get("toei_bus_topology_schema") == "toei-gtfs-topology/v2"
+    if native != (getattr(gtfs_repo, "schema_version", None) == TOEI_GTFS_SCHEMA_VERSION):
+        raise RouteContractError("Native Toei graph and GTFS repository contract mismatch")
+    return native
+
+
+def _native_route_stop_id(G, phys_key):
+    attrs = G.nodes[phys_key]
+    stop_id = attrs.get("gtfs_stop_id")
+    if (attrs.get("gtfs_feed_id") != "toei_bus" or attrs.get("location_type") != 0
+            or type(stop_id) is not str or stop_id not in gtfs_repo.stops
+            or phys_key != ("phys", "gtfs:toei_bus:stop:" + stop_id)
+            or gtfs_repo.stops[stop_id]["location_type"] != 0):
+        raise RouteContractError(f"Invalid native Toei boarding-pole identity: {phys_key!r}")
+    return stop_id
 
 
 def _gtfs_bus_route_id(G, line_node) -> str | None:
@@ -461,6 +479,8 @@ def _resolve_gtfs_bus_leg(
     timetable_choices=None,
 ):
     """Resolve one bus ride to a single GTFS trip and exact stop times."""
+    if _native_toei_bus_graph(G):
+        raise RouteContractError("Native Toei bus leg requires the selected run, not a bare node path")
     route_id = _gtfs_bus_route_id(G, line_node)
     origin_stop_id = _gtfs_stop_id(origin_pole_id)
     destination_stop_id = _gtfs_stop_id(destination_pole_id)
@@ -2363,6 +2383,8 @@ def _route_stop_identity(G, phys_key, mode):
         )
     source_id = str(phys_key[1])
     if mode == "bus":
+        if _native_toei_bus_graph(G):
+            return _native_route_stop_id(G, phys_key), None
         stop_id = _gtfs_stop_id(source_id)
         if stop_id is None or not str(stop_id).strip():
             raise RouteContractError(
@@ -2517,6 +2539,8 @@ def segments_detailed(G, path, tm, start_time_str="10:00", day_type="weekday", d
     )
     from tokyo_search_labels import SelectedPath
     selected_path = isinstance(path, SelectedPath)
+    if _native_toei_bus_graph(G) and not selected_path:
+        raise RouteContractError("Native Toei serialization requires a selected path")
     if selected_path:
         tm = path.timetable_manager
         use_realtime = path.use_realtime
@@ -2918,7 +2942,7 @@ def segments_detailed(G, path, tm, start_time_str="10:00", day_type="weekday", d
                     stop_name = G.nodes[phys_key]["name"]
                     stop_name_en = G.nodes[phys_key].get("name_en")
 
-                if not cur["stops"] or cur["stops"][-1].get("id") != new_id:
+                if (mode == "bus" and _native_toei_bus_graph(G)) or not cur["stops"] or cur["stops"][-1].get("id") != new_id:
                     cur["stops"].append({
                         "name": stop_name,
                         "name_en": stop_name_en,
@@ -2947,11 +2971,23 @@ def segments_detailed(G, path, tm, start_time_str="10:00", day_type="weekday", d
             else:
                 if active_bus_leg is None:
                     return []
-                stop_time = gtfs_repo.get_trip_stop_time_after(
-                    active_bus_leg.trip_id,
-                    new_id,
-                    after_sequence=active_bus_sequence,
-                )
+                if _native_toei_bus_graph(G):
+                    if (selected_state is None or selected_state.provider != "bus"
+                            or selected_state.trip_id != active_bus_leg.trip_id):
+                        raise RouteContractError("Native Toei bus ride lost its selected run")
+                    sequence = selected_state.sequence
+                    rows = gtfs_repo.stop_times[active_bus_leg.trip_id]
+                    row = rows.get(sequence)
+                    next_sequence = min((seq for seq in rows if seq > active_bus_sequence), default=None)
+                    if sequence != next_sequence or row is None or row[0] != new_id:
+                        raise RouteContractError("Native Toei bus ride lost its selected stop occurrence")
+                    stop_time = (sequence, row[1], row[2])
+                else:
+                    stop_time = gtfs_repo.get_trip_stop_time_after(
+                        active_bus_leg.trip_id,
+                        new_id,
+                        after_sequence=active_bus_sequence,
+                    )
                 if stop_time is None:
                     print(
                         f"[WARN] GTFS trip {active_bus_leg.trip_id} does not "
@@ -3208,6 +3244,9 @@ def parse_realtime_gtfs(content: bytes):
     Parse GTFS-Realtime binary content and return a list of bus dictionaries
     compatible with the application's existing internal format.
     """
+    if gtfs_repo.schema_version == TOEI_GTFS_SCHEMA_VERSION:
+        from toei_gtfs_realtime import parse_native_vehicle_positions
+        return parse_native_vehicle_positions(content, gtfs_repo)
     feed = gtfs_realtime_pb2.FeedMessage()
     try:
         feed.ParseFromString(content)

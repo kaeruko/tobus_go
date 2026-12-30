@@ -12,6 +12,22 @@ RefreshFunction = Callable[[Any, int], Awaitable[bool]]
 def _normalize_tokyo_vehicle(row: dict[str, Any]) -> dict[str, Any]:
     """Expose Tokyo's legacy cached row through the shared VehiclePosition shape."""
 
+    if row.get("identity_contract") == "toei_gtfs_v3":
+        # The native parser already resolved sparse static sequence keys,
+        # including zero. Never apply the old dense-sequence adapter again.
+        observed, previous = row["observed_stop_sequence"], row["from_stop_sequence"]
+        status = row["current_status"]
+        if (type(observed) is not int or observed < 0
+                or row["route_id"] != row["odpt:busroute"]
+                or row["stop_id"] != row["raw_stop_id"]
+                or row["before_first_stop"] != (previous is None)
+                or (previous is None) != (row["odpt:fromBusstopPole"] is None)
+                or status not in {"STOPPED_AT", "INCOMING_AT", "IN_TRANSIT_TO"}
+                or (status == "STOPPED_AT" and previous != observed)
+                or (status != "STOPPED_AT" and previous is not None
+                    and (type(previous) is not int or not 0 <= previous < observed))):
+            raise RuntimeError("Invalid native VehiclePosition progress")
+        return dict(row)
     observed_sequence = row.get("observed_stop_sequence")
     if (
         isinstance(observed_sequence, bool)

@@ -9,6 +9,17 @@ from .services.explore_editorial_content import (
 )
 
 
+def require_native_explore(app):
+    from toei_gtfs_explore import NativeExploreSnapshot
+    snapshot = getattr(app.state, "native_explore", None)
+    if (getattr(app.state, "loading_status", None) != "ready"
+            or type(snapshot) is not NativeExploreSnapshot
+            or snapshot.source_sha256 != getattr(app.state, "validated_gtfs_sha256", None)):
+        raise HTTPException(503, detail={"code": "native_explore_not_migrated",
+            "message": "Source-pinned Explore identity and editorial snapshot is required"})
+    return snapshot
+
+
 def register_explore_content_routes(app) -> None:
     def runtime_mode() -> str:
         mode = getattr(app.state, "runtime_mode", None)
@@ -23,7 +34,13 @@ def register_explore_content_routes(app) -> None:
         return city
 
     @app.get("/explore/content")
-    async def explore_content():
+    async def explore_content(id_namespace: str = Query("odpt", pattern="^(odpt|gtfs)$")):
+        from app.routes import _native_bus_contract
+        if _native_bus_contract():
+            return require_native_explore(app).content(id_namespace)
+        if id_namespace != "odpt":
+            raise HTTPException(409, detail={"code": "native_explore_unavailable",
+                "message": "GTFS Explore is not activated"})
         try:
             return load_content(mode=runtime_mode(), city=city_key())
         except ExploreContentNotFoundError as error:

@@ -467,7 +467,8 @@ def search_labels(graph, choices, start, target, *, mode, start_minute,
                 # goal slot that detailed selected-run validation will reject.
                 if label.ride.sequence == label.ride.board_sequence:
                     continue
-                options = ((label.time + alight_minutes(label.ride), None),)
+                elapsed = alight_minutes(label.ride)
+                options = () if elapsed is None else ((label.time + elapsed, None),)
             if options is None:
                 arrival = advance_time(label.node, following, label.time, edge)
                 options = () if arrival is None else ((arrival, None),)

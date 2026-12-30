@@ -13,7 +13,7 @@ from app.services.bus_location_matcher import (
 from app.services.route_step_ids import assign_candidate_step_ids
 from app.route_endpoint import register_route_endpoint
 from route_engine import normalize_route_preference
-from gtfs_loader import gtfs_repo
+from gtfs_loader import gtfs_repo, TOEI_GTFS_SCHEMA_VERSION
 from tokyo_route_engine import TokyoRouteDependencies, TokyoRouteEngine
 
 from fastapi import HTTPException, Form, Query, Body, BackgroundTasks
@@ -201,6 +201,14 @@ def _bus_realtime_schedule_window(
 
     boarding_sequence, boarding_stop_time = stop_matches[0]
     boarding_departure_minute = boarding_stop_time[2]
+    native_service_date = None
+    if _native_bus_contract():
+        native_service_date = scheduled_tokyo.date() - datetime.timedelta(days=boarding_departure_minute // 1440)
+        pickup, _ = gtfs_repo.get_stop_time_boarding(trip_id, boarding_sequence)
+        if (trip["service_id"] not in gtfs_repo.get_active_service_ids(native_service_date)
+                or pickup != 0 or boarding_sequence == max(stops_by_sequence)):
+            raise HTTPException(409, detail={"code": "bus_realtime_inactive_boarding",
+                "message": "The requested boarding event is not available on this service date"})
     first_sequence = min(stops_by_sequence)
     first_departure_minute = stops_by_sequence[first_sequence][2]
     check_start_minute = max(
@@ -220,6 +228,7 @@ def _bus_realtime_schedule_window(
     return {
         "boarding_stop_id": boarding_stop_id,
         "boarding_stop_sequence": boarding_sequence,
+        **({"service_date": native_service_date.isoformat()} if native_service_date is not None else {}),
         "scheduled_departure_at": scheduled_tokyo.isoformat(),
         "realtime_check_start_at": check_start_at.isoformat(),
         "check_start_at": check_start_at,
@@ -297,6 +306,8 @@ def compute_route_candidates(app, alat, alon, blat, blon, pref, start_time="10:0
     )
 
 async def _fetch_and_update_realtime(app_state):
+    if _native_bus_contract():
+        raise RuntimeError("Legacy ODPT realtime update cannot be applied to native GTFS")
     tm = app_state.TM
     if not tm: return
 
@@ -306,7 +317,7 @@ async def _fetch_and_update_realtime(app_state):
     }
     
     async with httpx.AsyncClient(timeout=10.0) as client:
-        # 1. Bus Realtime
+        # 1. Bus Realtime (legacy ODPT only, v3 uses separately validated VehiclePositions).
         try:
             r_bus = await client.get(f"{ODPT_API_URL}/odpt:Bus", params=params)
             if r_bus.status_code == 200:
@@ -364,7 +375,20 @@ def _required_bus_stop_english_name_from_graph(
     return next(iter(english_names))
 
 
+def _native_bus_contract():
+    return gtfs_repo.schema_version == TOEI_GTFS_SCHEMA_VERSION
+
+
+def _native_boarding_pole(stop_id):
+    stop = gtfs_repo.stops.get(stop_id)
+    return stop is not None and stop["location_type"] == 0
+
+
 def _gtfs_bus_stop_cluster_key(stop_id: str) -> str:
+    if _native_bus_contract():
+        if not _native_boarding_pole(stop_id):
+            raise RuntimeError(f"Expected concrete GTFS boarding pole: {stop_id!r}")
+        return gtfs_repo.stops[stop_id]["parent_station"]
     match = re.fullmatch(r"(\d{4,5})-(\d{2})", stop_id)
     if match is None:
         raise RuntimeError(
@@ -376,6 +400,11 @@ def _gtfs_bus_stop_cluster_key(stop_id: str) -> str:
 
 def _gtfs_bus_stop_cluster_ids(pole_id: str) -> list[str]:
     cluster_key = _gtfs_bus_stop_cluster_key(pole_id)
+    if _native_bus_contract():
+        cluster_ids = gtfs_repo.input_validation["parent_to_poles"][cluster_key]
+        if pole_id not in cluster_ids:
+            raise RuntimeError(f"GTFS parent index does not contain {pole_id!r}")
+        return list(cluster_ids)
     cluster_prefix = f"{cluster_key}-"
     cluster_ids = sorted(
         stop_id
@@ -465,6 +494,9 @@ def _gtfs_bus_paired_pattern_signatures(
             reverse_candidates.add(signature)
 
     if len(reverse_candidates) > 1:
+        if _native_bus_contract():
+            raise HTTPException(400, detail={"code": "bus_timetable_opposite_pattern_ambiguous",
+                "trip_id": preferred_pattern_trip_id})
         raise RuntimeError(
             "GTFS timetable opposite pattern is ambiguous: "
             f"trip_id={preferred_pattern_trip_id!r} "
@@ -516,7 +548,7 @@ def _gtfs_bus_timetable_destinations(
     for source_pole_id in source_pole_ids:
         for departure_minute, origin_sequence, trip_id in (
             gtfs_repo.timetable_index.get(
-                f"{route_id}|{source_pole_id}"
+                gtfs_repo.timetable_key(route_id, source_pole_id)
             )
             or []
         ):
@@ -535,6 +567,11 @@ def _gtfs_bus_timetable_destinations(
         if getattr(day_type, "has_gtfs_calendar", False)
         else None
     )
+    if _native_bus_contract():
+        service_date = getattr(day_type, "service_date", None)
+        if (type(service_date) is not datetime.date or active_services is None
+                or active_services != gtfs_repo.get_active_service_ids(service_date)):
+            raise RuntimeError("GTFS v3 timetable requires the exact service date")
     allowed_cluster_signatures = (
         _gtfs_bus_paired_pattern_signatures(
             route_id,
@@ -626,6 +663,12 @@ def _gtfs_bus_timetable_destinations(
             if service_id not in active_services:
                 continue
 
+        if _native_bus_contract():
+            pickup, _ = gtfs_repo.get_stop_time_boarding(trip_id, origin_sequence)
+            if pickup in (2, 3):
+                raise RuntimeError(f"Unsupported conditional pickup: {trip_id!r}/{origin_sequence}")
+            if pickup == 1 or origin_sequence == max(gtfs_repo.stop_times[trip_id]):
+                continue
         if target_pole_id:
             target_time = gtfs_repo.get_trip_stop_time_after(
                 trip_id,
@@ -634,6 +677,21 @@ def _gtfs_bus_timetable_destinations(
             )
             if target_time is None:
                 continue
+            if _native_bus_contract():
+                # A repeated pole can have a prohibited first occurrence
+                # and a valid later one. Check all later occurrences in-order.
+                eligible = False
+                for seq, row in sorted(gtfs_repo.stop_times[trip_id].items()):
+                    if seq <= origin_sequence or row[0] != target_pole_id:
+                        continue
+                    _, dropoff = gtfs_repo.get_stop_time_boarding(trip_id, seq)
+                    if dropoff in (2, 3):
+                        raise RuntimeError(f"Unsupported conditional dropoff: {trip_id!r}/{seq}")
+                    if dropoff == 0:
+                        eligible = True
+                        break
+                if not eligible:
+                    continue
 
         stops_by_sequence = gtfs_repo.stop_times.get(trip_id)
         if not stops_by_sequence:
@@ -703,6 +761,8 @@ def _gtfs_bus_timetable_destinations(
             )
         destination_name_en = stop.get("name_en")
         if not isinstance(destination_name_en, str) or not destination_name_en.strip():
+            if _native_bus_contract():
+                raise RuntimeError(f"GTFS v3 destination has no English translation: {destination_stop_id!r}")
             if graph is None:
                 raise RuntimeError(
                     "GTFS trip destination is missing an English stop name and "
@@ -760,7 +820,10 @@ def _resolve_bus_timetable_day_type(
                         "date": date,
                     },
                 ) from exc
-        return determine_day_type(date)
+        return determine_day_type(
+            datetime.datetime.now(ZoneInfo("Asia/Tokyo")).date()
+            if date is None and _native_bus_contract() else date
+        )
 
     requested_day_type = day_type.strip().lower()
     supported_day_types = {"weekday", "saturday", "holiday"}
@@ -774,7 +837,8 @@ def _resolve_bus_timetable_day_type(
             },
         )
 
-    today = datetime.date.today()
+    today = (datetime.datetime.now(ZoneInfo("Asia/Tokyo")).date()
+             if _native_bus_contract() else datetime.date.today())
     for offset in range(14):
         candidate = today + datetime.timedelta(days=offset)
         candidate_day_type = determine_day_type(candidate)
@@ -908,6 +972,24 @@ def register_routes(app):
                 },
             )
 
+        if _native_bus_contract():
+            trip = gtfs_repo.trips.get(trip_id)
+            if trip is None or trip["route_id"] != route_id:
+                raise HTTPException(400, detail={"code": "bus_realtime_static_route_mismatch",
+                    "message": "route_id and trip_id must resolve in the active GTFS"})
+            if any(row.get("identity_contract") != "toei_gtfs_v3" for row in candidates_all):
+                raise HTTPException(503, detail={"code": "bus_realtime_identity_contract_mismatch",
+                    "message": "Realtime vehicle snapshot was not validated against native GTFS"})
+            stage_sha = getattr(app.state, "gtfs_stage_manifest_sha256", None)
+            if stage_sha is not None and any(
+                    row.get("static_manifest_sha256") != stage_sha
+                    or row.get("static_source_sha256") != app.state.validated_gtfs_sha256
+                    for row in candidates_all):
+                raise HTTPException(503, detail={"code": "bus_realtime_generation_mismatch",
+                    "message": "Realtime snapshot belongs to a different static generation"})
+            if schedule_window is not None:
+                candidates_all = [row for row in candidates_all
+                                  if row["service_date"] == schedule_window["service_date"]]
         base["candidates_total"] = len(candidates_all)
 
         candidates_route = [
@@ -973,6 +1055,7 @@ def register_routes(app):
             "from_stop_sequence": target_bus.get("from_stop_sequence"),
             "observed_stop_sequence": target_bus.get("observed_stop_sequence"),
             "current_status": target_bus.get("current_status"),
+            **({"service_date": target_bus["service_date"]} if _native_bus_contract() else {}),
         }
 
         response_epoch = time.time()
@@ -989,7 +1072,6 @@ def register_routes(app):
         response["vehicle_age_seconds"] = age_seconds(response["vehicle_ts"])
 
         if debug:
-            from gtfs_loader import gtfs_repo
 
             response["trip_stop_schedule"] = (
                 gtfs_repo.get_trip_stop_schedule(trip_id)
@@ -1012,6 +1094,9 @@ def register_routes(app):
 
     @app.post("/realtime/update")
     async def update_realtime_data(background_tasks: BackgroundTasks):
+        if _native_bus_contract():
+            raise HTTPException(409, detail={"code": "legacy_realtime_update_unsupported",
+                "message": "Native GTFS uses its VehiclePosition refresh contract"})
         if not ODPT_API_KEY:
             raise HTTPException(500, "ODPT_API_KEY not configured")
         
@@ -1096,6 +1181,15 @@ def register_routes(app):
 
         uses_gtfs_route = route_id in gtfs_repo.routes
         uses_gtfs_pole = pole_id in gtfs_repo.stops
+        native = _native_bus_contract()
+        if native:
+            if tm.bus_realtime_delays:
+                raise RuntimeError("GTFS v3 timetable does not accept legacy route-average bus delays")
+            if g.graph.get("toei_bus_topology_schema") != "toei-gtfs-topology/v2":
+                raise RuntimeError("GTFS v3 timetable requires native graph")
+            if uses_gtfs_pole and not _native_boarding_pole(pole_id):
+                raise HTTPException(400, detail={"code": "bus_timetable_invalid_boarding_pole",
+                    "message": "pole_id must identify a boarding stop, not a parent or entrance"})
         response_ids = pole_id, route_id, target_pole_id
         translated_odpt_ids = False
         if uses_gtfs_route != uses_gtfs_pole:
@@ -1112,7 +1206,20 @@ def register_routes(app):
                 },
             )
 
-        if not uses_gtfs_route and hasattr(tm, "gtfs_bus_route_ids"):
+        if native and not uses_gtfs_route:
+            if pattern_trip_id is not None or preferred_pattern_trip_id is not None or include_stop_cluster:
+                raise HTTPException(400, detail={"code": "bus_timetable_pattern_trip_requires_gtfs",
+                    "message": "pattern trip selectors require GTFS route and stop IDs"})
+            aliases = getattr(tm, "gtfs_bus_legacy_aliases", None)
+            if (aliases is None or route_id not in aliases.routes or pole_id not in aliases.poles
+                    or (target_pole_id is not None and target_pole_id not in aliases.poles)):
+                raise HTTPException(400, detail={"code": "bus_timetable_odpt_identity_unmapped",
+                    "message": "ODPT route and stop IDs must resolve uniquely in the active GTFS"})
+            route_id = aliases.routes[route_id]
+            pole_id = aliases.poles[pole_id]
+            target_pole_id = aliases.poles[target_pole_id] if target_pole_id is not None else None
+            uses_gtfs_route = translated_odpt_ids = True
+        elif not uses_gtfs_route and hasattr(tm, "gtfs_bus_route_ids"):
             if pattern_trip_id is not None or preferred_pattern_trip_id is not None or include_stop_cluster:
                 raise HTTPException(400, detail={"code": "bus_timetable_pattern_trip_requires_gtfs",
                     "message": "pattern trip selectors require GTFS route and stop IDs"})
@@ -1127,7 +1234,8 @@ def register_routes(app):
             uses_gtfs_route = translated_odpt_ids = True
 
         if uses_gtfs_route:
-            if target_pole_id and target_pole_id not in gtfs_repo.stops:
+            if target_pole_id and (target_pole_id not in gtfs_repo.stops
+                    or (native and not _native_boarding_pole(target_pole_id))):
                 raise HTTPException(
                     400,
                     detail={
@@ -1136,6 +1244,24 @@ def register_routes(app):
                         "target_pole_id": target_pole_id,
                     },
                 )
+            if native:
+                if include_stop_cluster and (target_pole_id is not None or pattern_trip_id is not None
+                                             or preferred_pattern_trip_id is None):
+                    raise HTTPException(400, detail={"code": "bus_timetable_invalid_cluster_selectors",
+                        "message": "cluster requires a preferred pattern and no target/exact pattern"})
+                for selector, selected_trip_id in (("pattern_trip_id", pattern_trip_id),
+                                                   ("preferred_pattern_trip_id", preferred_pattern_trip_id)):
+                    if selected_trip_id is not None:
+                        row = gtfs_repo.trips.get(selected_trip_id)
+                        if row is None or row["route_id"] != route_id:
+                            raise HTTPException(400, detail={"code": "bus_timetable_pattern_trip_invalid",
+                                "selector": selector, "trip_id": selected_trip_id})
+                if pattern_trip_id is not None:
+                    occurrences = [seq for seq, row in gtfs_repo.stop_times[pattern_trip_id].items()
+                                   if row[0] == pole_id]
+                    if len(occurrences) != 1:
+                        raise HTTPException(400, detail={"code": "bus_timetable_pattern_origin_ambiguous",
+                            "trip_id": pattern_trip_id, "stop_sequences": sorted(occurrences)})
             pole = gtfs_repo.stops[pole_id]
             pole_name = pole.get("name")
             if not isinstance(pole_name, str) or not pole_name.strip():
@@ -1145,6 +1271,8 @@ def register_routes(app):
                 )
             pole_name_en = pole.get("name_en")
             if not isinstance(pole_name_en, str) or not pole_name_en.strip():
+                if native:
+                    raise RuntimeError(f"GTFS v3 boarding pole has no English translation: {pole_id!r}")
                 pole_name_en = _required_bus_stop_english_name_from_graph(
                     g,
                     gtfs_stop_id=pole_id,
@@ -1162,10 +1290,23 @@ def register_routes(app):
                 current_minute=curr_min,
                 limit=limit,
                 include_all=include_all,
-                delay_min=tm.bus_realtime_delays.get(route_id, 0.0),
+                # v3 does not yet apply a route-average bus delay: only the
+                # separate validated vehicle-position contract is supported.
+                delay_min=0.0 if native else tm.bus_realtime_delays.get(route_id, 0.0),
                 graph=g,
             )
-            if translated_odpt_ids:
+            if translated_odpt_ids and native:
+                # Validate the whole response before mutating it. Historical
+                # source_pole_ids are GTFS strings even in the legacy response.
+                missing = sorted({item["destination_pole_id"] for item in destinations
+                                  if item["destination_pole_id"] not in aliases.destination_poles})
+                if missing:
+                    raise HTTPException(400, detail={"code": "bus_timetable_odpt_destination_unmapped",
+                        "message": "A destination has no active ODPT alias; use GTFS IDs",
+                        "stop_ids": missing})
+                for destination in destinations:
+                    destination["destination_pole_id"] = aliases.destination_poles[destination["destination_pole_id"]]
+            elif translated_odpt_ids:
                 for destination in destinations:
                     stop = destination["destination_pole_id"]
                     if stop is not None:
@@ -1270,8 +1411,9 @@ def register_routes(app):
 
     @app.get("/explore/reachable")
     async def find_reachable_places(
-        lat: float = Query(..., description="現在地の緯度"),
-        lon: float = Query(..., description="現在地の経度")
+        lat: float = Query(..., ge=-90, le=90, description="現在地の緯度"),
+        lon: float = Query(..., ge=-180, le=180, description="現在地の経度"),
+        id_namespace: str = Query("odpt", pattern="^(odpt|gtfs)$"),
     ):
         if getattr(app.state, "loading_status", "starting") != "ready":
              raise HTTPException(503, "Server is warming up (loading data).")
@@ -1282,6 +1424,12 @@ def register_routes(app):
         if G is None or tm is None:
             raise HTTPException(status_code=503, detail="Server not initialized")
 
+        if _native_bus_contract():
+            from app.explore_content_routes import require_native_explore
+            return require_native_explore(app).search(lat, lon, id_namespace)
+        if id_namespace != "odpt":
+            raise HTTPException(409, detail={"code": "native_explore_unavailable",
+                "message": "GTFS Explore is not activated"})
         result = get_reachable_stops(G, tm, lat, lon)
         return result
 

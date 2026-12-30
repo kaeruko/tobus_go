@@ -151,6 +151,9 @@ def search_labels(graph, choices, start, target, *, mode, start_minute,
         max_expanded=max_expanded, prepare_bounds=prepare_bounds,
         path_signature=lambda nodes: transit_path_signature(graph, nodes, transit_only=True),
         path_factory=SelectedPath, compact_queue=_compact_queue,
-        ride_options=ride_options, alight_minutes=_alight_minutes,
+        ride_options=ride_options, alight_minutes=lambda ride: (
+            _alight_minutes(ride) if not getattr(choices, "_direct_bus_gtfs", False)
+            or choices.alight_allowed(ride) else None
+        ),
         walk_meters=walk_edge_resource_meters, initial_nodes=initial_nodes,
     )

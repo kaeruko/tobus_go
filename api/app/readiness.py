@@ -33,6 +33,12 @@ def readiness_payload(state, *, warmup=False, failed=False):
         payload["ok"] = ready
     if ready and version:
         payload["gtfs_sha256"] = version
+    stage = getattr(state, "gtfs_stage_manifest_sha256", None)
+    release = getattr(state, "gtfs_release_sha256", None)
+    if ready and version and isinstance(release, str) and _SHA256.fullmatch(release):
+        payload["gtfs_release_sha256"] = release
+    elif ready and version and isinstance(stage, str) and _SHA256.fullmatch(stage):
+        payload["gtfs_stage_manifest_sha256"] = stage
     return (200 if ready else 503), payload
 
 

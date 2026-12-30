@@ -98,6 +98,14 @@ class StaticTimeProjectionProofTest(unittest.TestCase):
                     start=bus._phys("A") if scope == "bus_only_rail_excluded" else rail._physical("P"),
                     mode="time", scope=scope)
 
+    def test_native_provider_is_outside_the_legacy_proof_even_without_graph_markers(self):
+        choices = self.case()["projection"].choices
+        for owner, name, value in ((choices, "_direct_bus_gtfs", True),
+                                   (choices.repository, "schema_version", 3)):
+            with self.subTest(name=name), patch.object(owner, name, value):
+                with self.assertRaisesRegex(RouteContractError, "native_gtfs_outside_legacy_proof_domain"):
+                    proof._check_reviewed_contract(choices, lambda: None)
+
     def test_gtfs_occurrence_graph_is_outside_the_legacy_proof_domain(self):
         for marker in ("gtfs_stop_position", "gtfs_route_id"):
             with self.subTest(marker=marker):

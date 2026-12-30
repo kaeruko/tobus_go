@@ -17,6 +17,38 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  toei-v3-publication:
+    name: Toei GTFS v3 publication and IAM (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: true
+      matrix:
+        python: ['3.11', '3.14']
+    permissions:
+      contents: read
+    env:
+      AWS_EC2_METADATA_DISABLED: 'true'
+      AWS_DEFAULT_REGION: us-west-2
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install API dependencies with weekly constraints
+        run: |
+          python -m pip install -r api/requirements.txt -c api/requirements-gtfs-refresh.txt
+          python -m pip check
+      - name: Check publication and permissions without AWS credentials
+        working-directory: api
+        run: |
+          python -m unittest -f -v tests.test_toei_gtfs_publication tests.test_toei_v3_iam \
+            tests.test_toei_gtfs_weekly \
+            tests.test_toei_gtfs_native_stage tests.test_toei_gtfs_native_fast_stage \
+            tests.test_toei_gtfs_topology_v2 tests.test_toei_gtfs_native_api
+
   repository-safety:
     name: Repository safety checks
     runs-on: ubuntu-latest

@@ -14,10 +14,12 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Any, Mapping
 
-from gtfs_loader import GtfsRepository
+from gtfs_loader import GtfsRepository, LEGACY_GTFS_SCHEMA_VERSION, TOEI_GTFS_SCHEMA_VERSION
 
 
-GTFS_STATE_SCHEMA_VERSION = 2
+# The deployed manifest/publication contract remains v2 until the full
+# topology and API migration is ready. v3 generation is explicit/offline.
+GTFS_STATE_SCHEMA_VERSION = LEGACY_GTFS_SCHEMA_VERSION
 _COMPILED_STATE_SUFFIX = ".pkl.gz"
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _PREBUILT_KEY_RE = re.compile(r"deployments/prebuilt/([0-9a-f]{64})/app_data\.pkl")
@@ -103,6 +105,21 @@ def _boarding_metadata(stop_times, boarding):
     return result
 
 
+def _strict_equal(actual: Any, expected: Any) -> bool:
+    """Versioned diagnostics must not treat bools or floats as integer counts."""
+    if type(actual) is not type(expected):
+        return False
+    if isinstance(expected, dict):
+        return actual.keys() == expected.keys() and all(
+            _strict_equal(actual[key], value) for key, value in expected.items()
+        )
+    if isinstance(expected, tuple):
+        return len(actual) == len(expected) and all(
+            _strict_equal(a, b) for a, b in zip(actual, expected)
+        )
+    return actual == expected
+
+
 def repository_state_payload(
     repository: GtfsRepository,
     source_sha256: str,
@@ -110,6 +127,23 @@ def repository_state_payload(
     if not repository.is_loaded:
         raise CompiledGtfsStateError("GTFS repository must be loaded before serialization")
     source_sha256 = _require_sha256(source_sha256, "source_sha256")
+
+    schema_version = repository.schema_version
+    validation = None
+    if schema_version == TOEI_GTFS_SCHEMA_VERSION:
+        # Check the original types, not a normalized copy that could conceal
+        # malformed nested structures.
+        from toei_gtfs_input import ToeiGtfsInputError, validate_toei_payload
+
+        raw_payload = {key: getattr(repository, key) for key in _REQUIRED_PAYLOAD_KEYS}
+        try:
+            validation = validate_toei_payload(raw_payload)
+        except ToeiGtfsInputError as error:
+            raise CompiledGtfsStateError(f"Invalid GTFS v3 payload: {error}") from error
+        if not _strict_equal(repository.input_validation, validation):
+            raise CompiledGtfsStateError("GTFS v3 input validation metadata mismatch")
+    elif schema_version != GTFS_STATE_SCHEMA_VERSION:
+        raise CompiledGtfsStateError(f"Unsupported GTFS schema: {schema_version!r}")
 
     payload: dict[str, Any] = {
         "trips": dict(repository.trips),
@@ -134,13 +168,16 @@ def repository_state_payload(
     if counts["stop_times"] <= 0:
         raise CompiledGtfsStateError("GTFS repository has no stop times")
 
-    return {
-        "schema_version": GTFS_STATE_SCHEMA_VERSION,
+    result = {
+        "schema_version": schema_version,
         "feed_id": repository.feed_id,
         "source_sha256": source_sha256,
         "record_counts": counts,
         "payload": payload,
     }
+    if schema_version == TOEI_GTFS_SCHEMA_VERSION:
+        result["input_validation"] = validation
+    return result
 
 
 def hydrate_repository_state(
@@ -157,10 +194,12 @@ def hydrate_repository_state(
         raise CompiledGtfsStateError("Compiled GTFS state root must be an object")
 
     schema_version = state.get("schema_version")
-    if type(schema_version) is not int or schema_version != GTFS_STATE_SCHEMA_VERSION:
+    expected_schema = repository.schema_version
+    if (type(schema_version) is not int or schema_version != expected_schema
+            or schema_version not in (GTFS_STATE_SCHEMA_VERSION, TOEI_GTFS_SCHEMA_VERSION)):
         raise CompiledGtfsStateError(
             "Compiled GTFS state schema mismatch: "
-            f"expected={GTFS_STATE_SCHEMA_VERSION}, actual={schema_version!r}"
+            f"expected={expected_schema}, actual={schema_version!r}"
         )
 
     feed_id = state.get("feed_id")
@@ -189,6 +228,17 @@ def hydrate_repository_state(
             "Compiled GTFS state payload is missing keys: " + ", ".join(missing)
         )
 
+    validation = None
+    if schema_version == TOEI_GTFS_SCHEMA_VERSION:
+        from toei_gtfs_input import ToeiGtfsInputError, validate_toei_payload
+
+        try:
+            validation = validate_toei_payload(payload)
+        except ToeiGtfsInputError as error:
+            raise CompiledGtfsStateError(f"Invalid GTFS v3 payload: {error}") from error
+        if not _strict_equal(state.get("input_validation"), validation):
+            raise CompiledGtfsStateError("Compiled GTFS v3 input validation metadata mismatch")
+
     materialized: dict[str, Any] = {}
     for key in _REQUIRED_PAYLOAD_KEYS:
         value = payload[key]
@@ -207,7 +257,14 @@ def hydrate_repository_state(
         for date, rows in materialized["service_exceptions"].items()
     }
     materialized["stop_times"] = stop_times
-    materialized['stop_time_boarding'] = _boarding_metadata(stop_times, materialized['stop_time_boarding'])
+    # v3's full semantic validator checked the same occurrence scope and
+    # exact tuple/flag types above. Copy the rows without repeating that scan.
+    # The v2 contract has no such full validation and keeps the existing check.
+    materialized['stop_time_boarding'] = (
+        {trip_id: dict(rows) for trip_id, rows in materialized['stop_time_boarding'].items()}
+        if schema_version == TOEI_GTFS_SCHEMA_VERSION
+        else _boarding_metadata(stop_times, materialized['stop_time_boarding'])
+    )
     materialized["timetable_index"] = timetable_index
     materialized["service_exceptions"] = service_exceptions
 
@@ -218,7 +275,9 @@ def hydrate_repository_state(
     normalized_expected_counts = {
         str(key): value for key, value in expected_counts.items()
     }
-    if normalized_expected_counts != counts:
+    if (normalized_expected_counts != counts
+            or (schema_version == TOEI_GTFS_SCHEMA_VERSION
+                and not _strict_equal(expected_counts, counts))):
         raise CompiledGtfsStateError(
             "Compiled GTFS record count mismatch: "
             f"expected={normalized_expected_counts}, actual={counts}"
@@ -239,6 +298,7 @@ def hydrate_repository_state(
     repository.service_exceptions = defaultdict(dict, service_exceptions)
     repository._active_service_cache = {}
     repository.source_dir = f"compiled:{source_sha256}"
+    repository.input_validation = validation
     repository.is_loaded = True
 
 
@@ -307,13 +367,50 @@ def load_compiled_state(
     )
 
 
+
+NATIVE_BUFFERED_STATE_MAX_BYTES = 256 * 1024 * 1024
+
+
+def load_native_compiled_state_buffered(
+    repository: GtfsRepository,
+    path: str,
+    *,
+    expected_source_sha256: str,
+    expected_record_counts: Mapping[str, int],
+) -> None:
+    """Explicit v3 bounded gzip-buffer reader; all semantic checks stay identical.
+
+    Caller must verify the compressed artifact's exact SHA/size first. The
+    decompressed buffer is bounded and released before hydration. Reading to
+    EOF also verifies gzip's CRC; we never try the streaming reader on failure.
+    """
+    if repository.schema_version != TOEI_GTFS_SCHEMA_VERSION or repository.feed_id != "toei_bus":
+        raise CompiledGtfsStateError("Buffered native state requires Toei GTFS v3")
+    try:
+        with gzip.open(path, "rb") as compressed:
+            raw = compressed.read(NATIVE_BUFFERED_STATE_MAX_BYTES + 1)
+        if len(raw) > NATIVE_BUFFERED_STATE_MAX_BYTES:
+            raise CompiledGtfsStateError(
+                f"Native compiled state exceeds {NATIVE_BUFFERED_STATE_MAX_BYTES} decompressed bytes")
+        state = pickle.loads(raw)
+        del raw
+    except CompiledGtfsStateError:
+        raise
+    except Exception as error:
+        raise CompiledGtfsStateError(f"Could not read buffered native GTFS state from {path}") from error
+    if not isinstance(state, Mapping) or not _strict_equal(state.get("record_counts"), expected_record_counts):
+        raise CompiledGtfsStateError("Compiled GTFS record counts do not match the manifest")
+    hydrate_repository_state(repository, state, expected_source_sha256=expected_source_sha256)
+
+
 def publish_compiled_repository(repository: GtfsRepository, staged: GtfsRepository) -> None:
     if repository.is_loaded:
         raise CompiledGtfsStateError(
             f"GTFS repository {repository.feed_id!r} is already loaded from {repository.source_dir}"
         )
-    if repository.feed_id != staged.feed_id or not staged.is_loaded:
-        raise CompiledGtfsStateError("Cannot publish an unloaded or different GTFS feed")
+    if (repository.feed_id != staged.feed_id
+            or repository.schema_version != staged.schema_version or not staged.is_loaded):
+        raise CompiledGtfsStateError("Cannot publish an unloaded or different GTFS feed/schema")
     repository.__dict__ = vars(staged).copy()
 
 
@@ -340,6 +437,7 @@ def build_compiled_state_from_zip(
     source_sha256: str,
     output_path: str,
     feed_id: str = "toei_bus",
+    schema_version: int = GTFS_STATE_SCHEMA_VERSION,
 ) -> CompiledGtfsArtifact:
     source_sha256 = _require_sha256(source_sha256, "source_sha256")
     actual_source_sha256 = sha256_file(zip_path)
@@ -349,6 +447,7 @@ def build_compiled_state_from_zip(
             f"expected={source_sha256}, actual={actual_source_sha256}"
         )
 
+    repository = GtfsRepository(feed_id, schema_version=schema_version)
     required = set(GtfsRepository.REQUIRED_FILES)
     optional = {"calendar.txt", "calendar_dates.txt", "translations.txt"}
 
@@ -356,6 +455,8 @@ def build_compiled_state_from_zip(
         try:
             with zipfile.ZipFile(zip_path, "r") as archive:
                 members = _safe_zip_members(archive)
+                if schema_version == TOEI_GTFS_SCHEMA_VERSION and "frequencies.txt" in members:
+                    raise CompiledGtfsStateError("GTFS v3 does not support frequencies.txt")
                 missing = sorted(required.difference(members))
                 if missing:
                     raise CompiledGtfsStateError(
@@ -372,11 +473,10 @@ def build_compiled_state_from_zip(
         except (zipfile.BadZipFile, OSError) as error:
             raise CompiledGtfsStateError("Could not extract GTFS ZIP for compilation") from error
 
-        repository = GtfsRepository(feed_id)
         try:
             repository.load_data(directory)
         except Exception as error:
-            raise CompiledGtfsStateError("Could not parse GTFS for compiled state") from error
+            raise CompiledGtfsStateError(f"Could not parse GTFS for compiled state: {error}") from error
         return write_compiled_state(
             repository,
             source_sha256=source_sha256,

@@ -5,6 +5,7 @@ from unittest.mock import patch
 import networkx as nx
 
 from fastapi import HTTPException
+from gtfs_loader import GtfsRepository
 
 from app.routes import (
     _gtfs_bus_timetable_destinations,
@@ -12,8 +13,9 @@ from app.routes import (
 )
 
 
-class _FakeGtfsRepository:
+class _FakeGtfsRepository(GtfsRepository):
     def __init__(self):
+        super().__init__()
         self.timetable_index = {
             "070|1414-04": [
                 (600, 1, "trip-1"),

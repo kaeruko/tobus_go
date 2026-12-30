@@ -197,7 +197,7 @@ async def refresh_realtime_bus_positions(
             return False
 
 
-async def fetch_realtime_data_loop(tm: TimetableManager) -> None:
+async def fetch_realtime_data_loop(tm: TimetableManager, *, bus_refresh=refresh_realtime_bus_positions) -> None:
     token = os.getenv("ODPT_API_TOKEN")
     if not token:
         print("[WARN] ODPT_API_TOKEN not set. Realtime data will not be available.")
@@ -224,7 +224,7 @@ async def fetch_realtime_data_loop(tm: TimetableManager) -> None:
         except Exception as e:
             print(f"[WARN] Realtime fetch error: {e}")
 
-        await refresh_realtime_bus_positions(tm, max_age_seconds=0)
+        await bus_refresh(tm, 0)
 
 
 async def setup_on_startup(app, mode: str) -> None:

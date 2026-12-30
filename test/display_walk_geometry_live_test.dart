@@ -168,7 +168,8 @@ void main() {
     tester,
   ) async {
     final client = HttpOverrides.runWithHttpOverrides(
-      () => IOClient(HttpClient()),
+      // A pooled connection would leave an idle timer in the fake test clock.
+      () => IOClient(HttpClient()..idleTimeout = Duration.zero),
       _RealHttp(),
     );
     ApiClient.httpClient = client;
@@ -212,10 +213,16 @@ void main() {
       }
       expect(controller.lines.containsKey(0), isTrue,
           reason: 'Walking API request did not finish');
+      // The controller posts a frame callback when the real HTTP request
+      // completes. Flush that notification and the resulting widget rebuild.
+      await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('walk-geometry-status')), findsNothing);
       final map = tester.widget<GoogleMap>(find.byType(GoogleMap));
       final available = row['response']['status'] == 'available';
       if (available) {
+        final line = controller.lines[0]!;
+        expect(line.error, isNull, reason: '${line.stackTrace}');
+        expect(line.status, 'available');
         expect(map.polylines, hasLength(1));
         final expected = (row['response']['points'] as List)
             .map(

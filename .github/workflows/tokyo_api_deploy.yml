@@ -142,8 +142,13 @@ jobs:
             --region "$AWS_REGION" --output json >/dev/null
           config="$(aws lambda get-function-configuration \
             --function-name "$LAMBDA_FUNCTION" --region "$AWS_REGION" \
-            --query '{Type:PackageType,Architecture:Architectures[0],City:Environment.Variables.APP_CITY,Bucket:Environment.Variables.S3_BUCKET_NAME,Key:Environment.Variables.S3_PREBUILT_KEY,RevisionId:RevisionId}' \
+            --query '{Type:PackageType,Architecture:Architectures[0],City:Environment.Variables.APP_CITY,Bucket:Environment.Variables.S3_BUCKET_NAME,Key:Environment.Variables.S3_PREBUILT_KEY,Mode:Environment.Variables.TOEI_GTFS_NATIVE_MODE,StateKey:Environment.Variables.S3_GTFS_STATE_KEY,RevisionId:RevisionId}' \
             --output json)"
+          # A v3 release also pins the API image. The legacy code-only deploy
+          # must never replace that image, even when its graph SHA still agrees.
+          jq -e '.Mode == null and (.StateKey | type == "string" and test("^gtfs/toei/manifests/[a-f0-9]{64}[.]json$"))' <<< "$config" >/dev/null || {
+            echo "::error::Expected a pinned v2 API. Native releases require separate approval and publication."; exit 1;
+          }
           jq -e '.Type == "Image" and .Architecture == "x86_64" and (.City == null or .City == "tokyo") and (.Bucket | type == "string" and length > 0) and (.Key | type == "string" and length > 0) and (.RevisionId | type == "string" and length > 0)' <<< "$config" >/dev/null || {
             echo "::error::Could not verify the Tokyo Lambda image, architecture, city, S3 configuration, and revision"; exit 1;
           }

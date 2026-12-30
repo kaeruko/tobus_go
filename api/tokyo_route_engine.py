@@ -32,6 +32,7 @@ from toei_engine import (
 )
 from transport_scope import (
     LEGACY_DEFAULT_SCOPE,
+    TOEI_BUS,
     TOKYO_METRO,
     normalize_transport_scope,
     physical_transports,
@@ -629,7 +630,11 @@ class TokyoRouteEngine:
                 "fallback_node_name_en": fallback_node_name_en,
                 "fallback_distance_m": fallback_distance_m,
                 "walk_limit_m": MAX_WALK_SEG_M,
-                "realtime_applied": use_realtime,
+                "realtime_applied": (use_realtime and bool(scope - {TOEI_BUS}))
+                    if g.graph.get("toei_bus_topology_schema") == "toei-gtfs-topology/v2" else use_realtime,
+                **({"bus_realtime_applied": False,
+                    "rail_realtime_applied": use_realtime and bool(scope - {TOEI_BUS})}
+                   if g.graph.get("toei_bus_topology_schema") == "toei-gtfs-topology/v2" else {}),
                 "bus_only": bus_only,
                 "transport_scope": sorted(scope),
                 "estimated_transfers_enabled": include_estimated_transfers,

@@ -10,10 +10,13 @@ from __future__ import annotations
 
 import bisect
 import copy
+import datetime
 import re
 from collections import defaultdict
 from dataclasses import dataclass, replace
 from typing import Any
+
+from gtfs_loader import TOEI_GTFS_SCHEMA_VERSION
 
 
 _BUS_POLE_STOP_PATTERN = re.compile(r"\.(\d{1,5})\.(\d{1,2})(?:\.|$)")
@@ -144,14 +147,28 @@ class TimetableChoices:
         self.use_realtime = use_realtime
         self.deadline = deadline
         self.rail_boarding_minutes = rail_boarding_minutes
-        self.manager = _freeze_manager(manager, use_realtime, delays_snapshot)
         self.repository = bus_repository
+        self._direct_bus_gtfs = (
+            getattr(bus_repository, "schema_version", None) == TOEI_GTFS_SCHEMA_VERSION
+        )
+        if self._direct_bus_gtfs:
+            if getattr(bus_repository, "feed_id", None) != "toei_bus":
+                raise RuntimeError("GTFS v3 timetable choices require the Toei feed")
+            if getattr(manager, "bus_realtime_delays", {}):
+                raise RuntimeError("GTFS v3 does not accept legacy route-average bus delays")
+            if graph.graph.get("toei_bus_topology_schema") != "toei-gtfs-topology/v2":
+                raise RuntimeError("GTFS v3 timetable choices require the explicit native graph contract")
+        self.manager = _freeze_manager(manager, use_realtime, delays_snapshot)
         date = getattr(day_type, "service_date", None)
         self.service_key = date.isoformat() if date is not None else str(day_type)
         self.active_services = (
             frozenset(day_type.active_service_ids)
             if getattr(day_type, "has_gtfs_calendar", False) else None
         )
+        if self._direct_bus_gtfs and self.active_services is not None:
+            if (type(date) is not datetime.date
+                    or self.active_services != bus_repository.get_active_service_ids(date)):
+                raise RuntimeError("GTFS v3 service date and active service IDs disagree")
         self._runs = {}
         self._positions = {}
         self._rail_departures = defaultdict(list)
@@ -313,6 +330,23 @@ class TimetableChoices:
         return tuple(out)
 
     def _stop_id(self, pole):
+        if self._direct_bus_gtfs:
+            # New physical IDs are qualified graph identities; a source ID
+            # comes only from the graph's typed attributes, never string parsing.
+            if not isinstance(pole, str):
+                return None
+            attrs = self.graph.nodes.get(("phys", pole))
+            if attrs is None:
+                return None
+            if attrs.get("transport_services") != frozenset(("toei_bus",)):
+                return None
+            stop = attrs.get("gtfs_stop_id")
+            if (attrs.get("gtfs_feed_id") != "toei_bus" or type(stop) is not str
+                    or stop not in self.repository.stops
+                    or self.repository.stops[stop].get("location_type") != 0
+                    or pole != "gtfs:toei_bus:stop:" + stop):
+                raise RuntimeError(f"Invalid GTFS v3 physical bus identity: {pole!r}")
+            return stop
         if not isinstance(pole, str):
             return None
         if "BusstopPole" in pole:
@@ -438,6 +472,15 @@ class TimetableChoices:
         if line_id in self._line_route_cache:
             return self._line_route_cache[line_id]
         attrs = self.graph.nodes[node]
+        if self._direct_bus_gtfs:
+            route = attrs.get("gtfs_route_id")
+            if (attrs.get("transport_service") != "toei_bus"
+                    or attrs.get("gtfs_feed_id") != "toei_bus"
+                    or type(route) is not str or route not in self.repository.routes
+                    or attrs.get("route_id") != "gtfs:toei_bus:route:" + route):
+                raise RuntimeError(f"Invalid GTFS v3 bus route identity: {node!r}")
+            self._line_route_cache[line_id] = route
+            return route
         if "gtfs_route_id" in attrs:
             route = attrs["gtfs_route_id"]
             if route not in self.repository.routes:
@@ -456,6 +499,10 @@ class TimetableChoices:
         return route
 
     def _bus_delay(self, node):
+        if self._direct_bus_gtfs:
+            # VehiclePositions are identity/progress observations, not
+            # TripUpdates. Train realtime remains independently supported.
+            return 0.0
         route = self.graph.nodes[node].get("route_id")
         return float(getattr(self.manager, "bus_realtime_delays", {}).get(route, 0.0)) \
             if self.use_realtime else 0.0
@@ -554,8 +601,9 @@ class TimetableChoices:
             return (), ()
         key = (route, stop_id)
         if key not in self._bus_departures:
-            entries = tuple(getattr(self.repository, "timetable_index", {}).get(
-                f"{route}|{stop_id}", ()))
+            source_key = (self.repository.timetable_key(route, stop_id)
+                          if self._direct_bus_gtfs else f"{route}|{stop_id}")
+            entries = tuple(getattr(self.repository, "timetable_index", {}).get(source_key, ()))
             self._bus_departures[key] = (entries, tuple(entry[0] for entry in entries))
         entries, clocks = self._bus_departures[key]
         required_terminal_stop_id = self._bus_pattern_terminal_stop_id(v)
@@ -596,10 +644,12 @@ class TimetableChoices:
         board = run.stops[position]
         delay = state.departure_minute - board.departure
         following = run.stops[position + 1:]
-        return (
-            tuple(stop.stop_id for stop in following),
-            tuple(stop.arrival + delay for stop in following),
-        )
+        # In v3 a faster run with no legal drop-off at a later stop must
+        # never dominate another run which does allow alighting there.
+        suffix = tuple((stop.stop_id, self.repository.get_stop_time_boarding(
+            state.trip_id, stop.sequence)[1]) for stop in following) if self._direct_bus_gtfs else tuple(
+            stop.stop_id for stop in following)
+        return suffix, tuple(stop.arrival + delay for stop in following)
 
     def _time_bus_skyline(self, options):
         """Drop only later occurrences strictly worse at every future stop.
@@ -682,6 +732,11 @@ class TimetableChoices:
                 return self._cached_concrete_board_options(u, v, ready_minute, self._rail_options)
             return self._fallback_options(u, v, ready_minute, mode)
         if mode == "bus":
+            if self._direct_bus_gtfs:
+                if self.active_services is None:
+                    raise RuntimeError("GTFS v3 boarding requires an exact service date")
+                if "gtfs_stop_position" not in self.graph.nodes[v]:
+                    raise RuntimeError(f"Missing GTFS v3 pattern occurrence: {v!r}")
             if "gtfs_stop_position" in self.graph.nodes[v]:
                 if self.repository is None or self._bus_route(v) is None or self._stop_id(u[1]) is None:
                     raise RuntimeError(f"Missing GTFS boarding identity: {u!r} -> {v!r}")
@@ -740,6 +795,16 @@ class TimetableChoices:
         if departure < current_minute or arrival < departure or arrival > self.deadline:
             return ()
         return ((arrival, replace(state, sequence=following.sequence)),)
+
+    def alight_allowed(self, state):
+        """No arrival may consume a prohibited/conditional drop-off."""
+        if not self._direct_bus_gtfs or state.provider != "bus":
+            return True
+        _, dropoff = self.repository.get_stop_time_boarding(state.trip_id, state.sequence)
+        if dropoff in (2, 3):
+            raise ValueError(f"Tokyo conditional dropoff is unsupported: trip={state.trip_id} "
+                             f"sequence={state.sequence} drop_off_type={dropoff}")
+        return dropoff == 0
 
     def metadata(self, state):
         if state is None:
