@@ -133,6 +133,19 @@ class TokyoDatasetRailChoicesTest(unittest.TestCase):
             self.assertGreater(result['boarding_options'],0)
         self.assertEqual(str(bus.engine.determine_day_type(date(2026,9,21))),'holiday')
 
+    def test_toei_rail_exception_keeps_exact_bus_services_in_both_providers(self):
+        self.fixture(rail._run('ordinary', (('A', 600), ('B', 605))),
+                     rail._run('special', (('A', 610), ('B', 615)), calendar='Holiday'))
+        with patch('app.services.train_service_calendar.train_calendar') as calendar:
+            calendar.return_value.rail_profile.return_value = 'holiday'
+            self.day.toei_rail_day = bus.engine.determine_toei_rail_day(self.day.service_date)
+            choices = self.choices()
+            self.assertEqual(str(self.day), 'weekday')
+            self.assertEqual(choices.active_services, frozenset({'active'}))
+            for provider in (choices, choices.time_bounds_choices):
+                options = provider.board_options(rail._physical('A'), rail._line('A'), 590)
+                self.assertEqual([state.train_number for _, state in options], ['special'])
+
     def test_split_legacy_run_and_changed_source_fail_before_use(self):
         self.fixture(rail._run('run',(('A',600),('B',605),('C',610))))
         self.manager.train_patterns_weekday[rail._station('B')][0]['stop_sequence']=2

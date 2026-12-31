@@ -659,6 +659,13 @@ class ServiceDayType(str):
         return instance
 
 
+def determine_toei_rail_day(service_date: datetime.date) -> ServiceDayType:
+    from app.services.train_service_calendar import train_calendar
+
+    profile = train_calendar().rail_profile(service_date)
+    return ServiceDayType(profile, service_date, frozenset(), False)
+
+
 def determine_day_type(target_date: datetime.date | datetime.datetime | str | None) -> str:
     """
     日付を受け取り、平日(weekday)/土曜(saturday)/休日(holiday) を判定して返す。
@@ -1211,7 +1218,10 @@ class TimetableManager:
         ):
             return None # Line suspended
 
-        target_dict = self.train_patterns_weekday if day_type == "weekday" else self.train_patterns_weekend
+        rail_day = getattr(day_type, "toei_rail_day", day_type)
+        from tokyo_timetable_choices import _calendar_matches
+
+        target_dict = self.train_patterns_weekday if rail_day == "weekday" else self.train_patterns_weekend
         trains = target_dict.get(current_sta)
         if not trains: return None
         
@@ -1230,6 +1240,8 @@ class TimetableManager:
                  status_delay_penalty = 10.0
 
         for t in trains:
+            if not _calendar_matches(t.get("calendar"), rail_day):
+                continue
             base_dep = t["dep"]
             base_arr = t["arr"]
             

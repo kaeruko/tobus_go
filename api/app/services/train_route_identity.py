@@ -548,6 +548,8 @@ def _resolve_odpt_rail_run(
     eligible: list[tuple[float, str]] = []
     seen_train_numbers: set[str] = set()
     for record in _dedupe_train_records(first_records):
+        if not _calendar_matches(record.get("calendar"), day_type):
+            continue
         if record.get("next_sta") != second_id:
             continue
         train_number = _required_text(record.get("train_num"), "train_num")
@@ -587,6 +589,7 @@ def _resolve_odpt_rail_run(
                 ready_minute=ready_minute,
                 target=target,
                 timetable_manager=timetable_manager,
+                day_type=day_type,
             )
         except TrainRouteIdentityError as error:
             if error.code == "rail_odpt_run_segment_missing":
@@ -637,6 +640,7 @@ def _resolve_odpt_run_for_train(
     ready_minute: int,
     target: dict[str, Any],
     timetable_manager: Any,
+    day_type: Any,
 ) -> tuple[_ResolvedOdptRailRun, float]:
     first_scheduled_departure: int | None = None
     first_actual_departure: float | None = None
@@ -651,6 +655,7 @@ def _resolve_odpt_run_for_train(
             record
             for record in _dedupe_train_records(target.get(current_id) or [])
             if record.get("next_sta") == next_id
+            and _calendar_matches(record.get("calendar"), day_type)
             and _required_text(record.get("train_num"), "train_num") == train_number
         ]
         if len(records) != 1:

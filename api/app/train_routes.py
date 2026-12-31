@@ -1,3 +1,5 @@
+import asyncio
+
 from fastapi import HTTPException, Query
 from pydantic import BaseModel
 
@@ -14,8 +16,8 @@ from app.services.train_route_identity import (
     enrich_route_result_train_trip_ids,
     route_result_has_toei_rail,
 )
-from app.services.train_service_calendar import get_active_train_trip_ids
-from toei_engine import determine_day_type
+from app.services.train_service_calendar import get_active_train_trip_ids, parse_service_date
+from toei_engine import determine_day_type, determine_toei_rail_day
 
 
 class TrainRouteIdentityRequest(BaseModel):
@@ -57,6 +59,15 @@ def register_train_routes(app) -> None:
                 "message": "date must use YYYY-MM-DD",
             }) from error
 
+        if operator_id == "toei_subway":
+            try:
+                day_type = await asyncio.to_thread(determine_toei_rail_day, service_date)
+            except TrainRealtimeError as error:
+                raise HTTPException(
+                    error.status_code, detail={"code": error.code, "message": error.message}
+                ) from error
+        else:
+            day_type = determine_day_type(service_date)
         return build_train_timetable(
             manager,
             station_id=station_id,
@@ -64,7 +75,7 @@ def register_train_routes(app) -> None:
             route_id=route_id,
             operator_id=operator_id,
             service_date=service_date,
-            day_type=determine_day_type(service_date),
+            day_type=day_type,
         )
 
     @app.get("/train/location")
@@ -111,8 +122,10 @@ def register_train_routes(app) -> None:
         try:
             route_payload = {"candidates": req.candidates, "meta": {}}
             if route_result_has_toei_rail(route_payload):
-                static_gtfs = await get_static_gtfs()
+                service_date = parse_service_date(req.target_date_str)
                 active_trip_ids = await get_active_train_trip_ids(req.target_date_str)
+                day_type = determine_toei_rail_day(service_date)
+                static_gtfs = await get_static_gtfs()
                 active_static_gtfs = StaticTrainGtfs(
                     trips={
                         trip_id: trip
@@ -127,12 +140,13 @@ def register_train_routes(app) -> None:
                         502,
                     )
             else:
+                day_type = determine_day_type(req.target_date_str)
                 active_static_gtfs = StaticTrainGtfs(trips={})
 
             enriched = enrich_route_result_train_trip_ids(
                 route_payload,
                 timetable_manager=timetable_manager,
-                day_type=determine_day_type(req.target_date_str),
+                day_type=day_type,
                 static_gtfs=active_static_gtfs,
             )
         except TrainRealtimeError as error:

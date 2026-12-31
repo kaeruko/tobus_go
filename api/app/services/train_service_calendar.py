@@ -2,20 +2,24 @@ from __future__ import annotations
 
 import asyncio
 import csv
+import functools
 import io
 import zipfile
 from dataclasses import dataclass
 from datetime import date, datetime
 
 from app.services.train_realtime import (
-    STATIC_GTFS_URL,
     TrainRealtimeError,
-    _fetch_bytes,
+    static_train_archive,
 )
 
 
-_CALENDAR_LOCK = asyncio.Lock()
-_calendar_index: "TrainServiceCalendarIndex | None" = None
+# Toei Train GTFS service combinations corresponding to the ODPT timetables.
+_RAIL_PROFILES = {
+    frozenset({"0"}): "weekday",
+    frozenset({"1", "2"}): "saturday",
+    frozenset({"1", "3"}): "holiday",
+}
 
 
 @dataclass(frozen=True)
@@ -32,7 +36,7 @@ class TrainServiceCalendarIndex:
     calendar_rules: dict[str, TrainServiceCalendarRule]
     exceptions: dict[date, dict[str, int]]
 
-    def active_trip_ids(self, target_date: date) -> frozenset[str]:
+    def active_service_ids(self, target_date: date) -> frozenset[str]:
         active_services = {
             service_id
             for service_id, rule in self.calendar_rules.items()
@@ -50,6 +54,20 @@ class TrainServiceCalendarIndex:
                     f"Unsupported calendar_dates exception_type: {exception_type}",
                     502,
                 )
+        return frozenset(active_services)
+
+    def rail_profile(self, target_date: date) -> str:
+        services = self.active_service_ids(target_date)
+        if services not in _RAIL_PROFILES:
+            raise TrainRealtimeError(
+                "train_static_service_unsupported",
+                f"No exact Toei timetable for {target_date.isoformat()}: {sorted(services)}",
+                502,
+            )
+        return _RAIL_PROFILES[services]
+
+    def active_trip_ids(self, target_date: date) -> frozenset[str]:
+        active_services = self.active_service_ids(target_date)
         return frozenset(
             trip_id
             for trip_id, service_id in self.trip_service_ids.items()
@@ -263,18 +281,17 @@ def parse_service_date(target_date_str: str | None) -> date:
         ) from error
 
 
+@functools.lru_cache(maxsize=1)
+def train_calendar() -> TrainServiceCalendarIndex:
+    return parse_train_service_calendar(static_train_archive())
+
+
 async def get_active_train_trip_ids(
     target_date_str: str | None,
 ) -> frozenset[str]:
-    global _calendar_index
     target_date = parse_service_date(target_date_str)
-    if _calendar_index is None:
-        async with _CALENDAR_LOCK:
-            if _calendar_index is None:
-                _calendar_index = parse_train_service_calendar(
-                    await _fetch_bytes(STATIC_GTFS_URL, timeout_seconds=30.0)
-                )
-    active_trip_ids = _calendar_index.active_trip_ids(target_date)
+    index = await asyncio.to_thread(train_calendar)
+    active_trip_ids = index.active_trip_ids(target_date)
     if not active_trip_ids:
         raise TrainRealtimeError(
             "train_static_service_date_empty",

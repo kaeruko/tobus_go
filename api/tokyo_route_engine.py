@@ -9,9 +9,11 @@ from zoneinfo import ZoneInfo
 import networkx as nx
 
 from app.services.route_step_ids import assign_candidate_step_ids
+from app.services.train_realtime import TrainRealtimeError
 from route_engine import (
     RouteCandidate,
     RouteContractError,
+    RouteEngineUnavailableError,
     RouteSearchRequest,
     RouteSearchResult,
     WalkStep,
@@ -22,6 +24,7 @@ from toei_engine import (
     TokyoSearchCandidates,
     _rss_mb,
     determine_day_type,
+    determine_toei_rail_day,
     get_virtual_connections,
     haversine,
     min_to_time_str,
@@ -33,6 +36,7 @@ from toei_engine import (
 from transport_scope import (
     LEGACY_DEFAULT_SCOPE,
     TOEI_BUS,
+    TOEI_SUBWAY,
     TOKYO_METRO,
     normalize_transport_scope,
     physical_transports,
@@ -434,11 +438,22 @@ class TokyoRouteEngine:
             )
 
         day_type = deps.determine_day_type(date_str)
+        rail_day = day_type
+        if TOEI_SUBWAY in scope and (
+            getattr(source_timetable, "train_patterns_weekday", None)
+            or getattr(source_timetable, "train_patterns_weekend", None)
+        ):
+            # Keep the bus day and its service IDs separate from Toei rail.
+            try:
+                rail_day = determine_toei_rail_day(day_type.service_date)
+            except TrainRealtimeError as error:
+                raise RouteEngineUnavailableError(error.message) from error
+            day_type.toei_rail_day = rail_day
         timetable = scoped_timetable_manager(
             source_timetable,
             timetable_graph,
             scope,
-            day_type,
+            rail_day,
         )
 
         connection_count = len(egress) if network is not None else len(virtual_connections)

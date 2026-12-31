@@ -38,20 +38,24 @@ def _source_digest(manager):
 
 
 def project_legacy_rail_snapshot(snapshot, day_type):
-    """Explicit legacy date-policy projection, NOT official service validity.
+    """Project the rail profile independently of the civil bus day.
 
     Caller supplies a validated Tokyo ServiceDayType. No calendar/name guessing,
     implicit today, dependency recovery, or alternate clock convention.
     """
     day = getattr(day_type, 'service_date', None)
-    profile = str(day_type)
-    if type(day) is not date or profile not in _PROFILES:
+    profile = str(getattr(day_type, 'toei_rail_day', day_type))
+    if type(day) is not date or profile not in _PROFILES or str(day_type) not in _PROFILES:
         raise RouteContractError('Tokyo rail bridge requires an explicit date and legacy day profile')
     import jpholiday
     expected = ('holiday' if day.weekday() == 6 or jpholiday.is_holiday(day)
                 else 'saturday' if day.weekday() == 5 else 'weekday')
-    if profile != expected:
+    if str(day_type) != expected:
         raise RouteContractError('Tokyo rail bridge date/profile disagrees with legacy holiday policy')
+    if hasattr(day_type, 'toei_rail_day'):
+        from app.services.train_service_calendar import train_calendar
+        if day_type.toei_rail_day.service_date != day or profile != train_calendar().rail_profile(day):
+            raise RouteContractError('Tokyo rail bridge profile disagrees with train GTFS')
     datasets = []
     for dataset in snapshot.datasets:
         exceptions = []
@@ -219,7 +223,8 @@ class TokyoDatasetRailChoices(TimetableChoices):
         self.scheduled = DatasetTimetableChoices(projected,
             service_date=self.day_type.service_date, deadline=self.deadline)
         self.scheduled.prepare(check_deadline)
-        if self.scheduled.active_trips != self.binding.profile_trips[str(self.day_type)]:
+        profile = str(getattr(self.day_type, 'toei_rail_day', self.day_type))
+        if self.scheduled.active_trips != self.binding.profile_trips[profile]:
             raise RouteContractError('Tokyo rail bridge active trip scope differs')
 
     def _require_scheduled(self):

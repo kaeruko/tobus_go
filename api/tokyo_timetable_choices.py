@@ -222,16 +222,17 @@ class TimetableChoices:
         if self._rail_built:
             return
         self._rail_built = True
+        rail_day = getattr(self.day_type, "toei_rail_day", self.day_type)
         target = getattr(
             self.manager,
-            "train_patterns_weekday" if self.day_type == "weekday"
+            "train_patterns_weekday" if rail_day == "weekday"
             else "train_patterns_weekend", {},
         )
         groups = defaultdict(list)
         seen = set()
         for station, records in target.items():
             for record in records:
-                if not _calendar_matches(record.get("calendar"), self.day_type):
+                if not _calendar_matches(record.get("calendar"), rail_day):
                     continue
                 number = str(record.get("train_num") or "")
                 explicit = record.get("run_key") or record.get("run_id")
@@ -240,7 +241,7 @@ class TimetableChoices:
                 # also distinguish repeated numbers in independently supplied
                 # runs.  Calendar and railway are included in legacy keys.
                 run_key = str(explicit or (
-                    f"legacy:{self.day_type}:{_railway_id(station)}:{number}"
+                    f"legacy:{rail_day}:{_railway_id(station)}:{number}"
                 ))
                 sequence = record.get("stop_sequence")
                 identity = (run_key, station, record.get("next_sta"),

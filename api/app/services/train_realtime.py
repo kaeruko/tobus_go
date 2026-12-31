@@ -1,7 +1,9 @@
 import asyncio
 import csv
+import functools
 import io
 import os
+import threading
 import time
 import zipfile
 from dataclasses import dataclass
@@ -20,7 +22,7 @@ STATIC_GTFS_URL = (
 )
 
 _REALTIME_LOCK = asyncio.Lock()
-_STATIC_LOCK = asyncio.Lock()
+_STATIC_LOCK = threading.Lock()
 _REALTIME_CACHE_SECONDS = 45
 
 
@@ -79,7 +81,7 @@ class ResolvedTrainVehicle:
 _latest_vehicles: tuple[TrainVehicleRecord, ...] = ()
 _latest_vehicles_refreshed_at = 0.0
 _latest_vehicles_fetched_at = 0.0
-_static_gtfs: StaticTrainGtfs | None = None
+_static_content: bytes | None = None
 
 
 def _token() -> str:
@@ -608,17 +610,28 @@ async def get_realtime_vehicles(
         return records, _latest_vehicles_fetched_at
 
 
-async def get_static_gtfs() -> StaticTrainGtfs:
-    global _static_gtfs
-    if _static_gtfs is not None:
-        return _static_gtfs
+def static_train_archive() -> bytes:
+    """Pin one official ZIP for the route worker and both timetable indexes."""
+    global _static_content
+    with _STATIC_LOCK:
+        if _static_content is None:
+            try:
+                content = asyncio.run(_fetch_bytes(STATIC_GTFS_URL, timeout_seconds=30.0))
+            except httpx.HTTPError as error:
+                raise TrainRealtimeError("train_data_fetch_failed", "Train GTFS unavailable") from error
+            if not zipfile.is_zipfile(io.BytesIO(content)):
+                raise TrainRealtimeError("train_static_gtfs_invalid", "Invalid train GTFS ZIP", 502)
+            _static_content = content
+        return _static_content
 
-    async with _STATIC_LOCK:
-        if _static_gtfs is not None:
-            return _static_gtfs
-        content = await _fetch_bytes(STATIC_GTFS_URL, timeout_seconds=30.0)
-        _static_gtfs = parse_static_gtfs(content)
-        return _static_gtfs
+
+async def get_static_gtfs() -> StaticTrainGtfs:
+    return await asyncio.to_thread(_static_index)
+
+
+@functools.lru_cache(maxsize=1)
+def _static_index() -> StaticTrainGtfs:
+    return parse_static_gtfs(static_train_archive())
 
 
 def build_location_response(
