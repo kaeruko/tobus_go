@@ -98,7 +98,9 @@ _REVIEWED_AST_SHA256 = {
     "walking.walk_edge_elapsed_minutes": "bdfc8fa53f5a47b64b3bf90f59a80aa26585223eac586abf32117b2e36adea1f",
     "walking.walk_edge_is_available": "9d1170a0dae0605fb54f02448bf9c96b30844ce90b0ee2a5f8dcf6425f0d8685",
     "walking.walk_edge_resource_meters": "f57db94431c491f7719899c8202d70e38bf7a7c526667bc3cda5451b98d41fc9",
-    "timetable": "303a1fe7ee583c4fcbed5d198b91b7865f8ff62e87ade08664e933f2f7d5a205",
+    # Toei rail calendar selection uses the explicit rail day.
+    # Source interval ceilings still include both timetable profiles.
+    "timetable": "b12f8da2e904bbdb05d01a1fa0486fe4e2e434637b2603b98065bb10f051b7fc",
     "rounding": "7598a5971723c1a49e770519129d0aeb8c8d28d0594931ee1126fb7ce158fe32",
     "TimeBounds": "6c5a77b3aa915378b64d3aba8aea6a12f86e9dd10282134cdb9e61e0248ec914",
     "GtfsRepository.get_stop_time_boarding": "8f1916cb58100ae85244de3592392df92ee9c537567106891650809bee0127fe",

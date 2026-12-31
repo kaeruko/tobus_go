@@ -43,6 +43,23 @@ class DisplayGeometryTest(unittest.TestCase):
         from toei_engine import SpatialIndex
         from tokyo_route_engine import TokyoRouteEngine
         from transport_scope import TOEI_SUBWAY
+        from app.services.train_service_calendar import (
+            TrainServiceCalendarIndex, TrainServiceCalendarRule,
+        )
+        calendar = TrainServiceCalendarIndex(
+            trip_service_ids={"fixture-trip": "0"},
+            calendar_rules={
+                "0": TrainServiceCalendarRule(
+                    "0", (True, True, True, True, True, False, False),
+                    date(2026, 1, 1), date(2026, 12, 31),
+                ),
+            },
+            exceptions={},
+        )
+        self.enterContext(patch(
+            "app.services.train_service_calendar.train_calendar",
+            return_value=calendar,
+        ))
         graph = rail._identity_graph(('A', 'B'))
         for node, attributes in graph.nodes(data=True):
             attributes['lat'] = 35.65 if node[1] == rail._station('A') else 35.66

@@ -405,8 +405,29 @@ class ProjectionProofOracleTest(unittest.TestCase):
     def test_raw_mixed_schedules_resources_and_every_prefix_match_the_projection_lemma(self):
         checks = paths = forbidden_pickup_passes = 0
         covered = set()
-        for offset, alighting_kind in itertools.product((0, 839), ("alight", "xfer")):
+        for offset, alighting_kind, rail_override in itertools.product(
+                (0, 839), ("alight", "xfer"), (False, True)):
             graph, choices, runs, rail_minima, bus_minima = raw._mixed_fixture(offset)
+            if rail_override:
+                choices.manager.train_patterns_weekend = {
+                    station: [dict(row, calendar="odpt.Calendar:Holiday")
+                              for row in rows]
+                    for station, rows in choices.manager.train_patterns_weekday.items()
+                }
+                choices.manager.train_patterns_weekday = {}
+                choices.day_type.toei_rail_day = "holiday"
+                probe = TimetableChoices(
+                    graph, choices.manager, day_type=choices.day_type,
+                    use_realtime=False, deadline=choices.deadline,
+                    bus_repository=choices.repository,
+                )
+                probe._build_rail()
+                self.assertEqual(
+                    {run.train_number for run in probe._runs.values()},
+                    {identity for mode, identity, _line, _stops in runs
+                     if mode == "rail"},
+                )
+                self.assertEqual(probe.active_services, frozenset({"active"}))
             for _u, _v, edge in graph.edges(data=True):
                 if edge.get("etype") == "alight":
                     edge["etype"] = alighting_kind
