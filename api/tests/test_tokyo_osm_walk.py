@@ -275,6 +275,24 @@ class TokyoOsmWalkingTest(unittest.TestCase):
         )
 
     def test_toei_subway_access_changes_which_train_can_be_boarded(self):
+        from datetime import date
+        from app.services.train_service_calendar import (
+            TrainServiceCalendarIndex, TrainServiceCalendarRule,
+        )
+        calendar = TrainServiceCalendarIndex(
+            trip_service_ids={"fixture-trip": "0"},
+            calendar_rules={
+                "0": TrainServiceCalendarRule(
+                    "0", (True, True, True, True, True, False, False),
+                    date(2026, 1, 1), date(2026, 12, 31),
+                ),
+            },
+            exceptions={},
+        )
+        self.enterContext(patch(
+            "app.services.train_service_calendar.train_calendar",
+            return_value=calendar,
+        ))
         graph = audit.rail._identity_graph(("A", "B"))
         tm = audit.rail._manager(
             audit.rail._run("early", (("A", 604), ("B", 608))),
