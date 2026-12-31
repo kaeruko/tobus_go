@@ -36,7 +36,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 . (Join-Path $PSScriptRoot 'android_build_toolchain.ps1')
-$toolchain = Assert-AndroidBuildToolchain -ExpectedFlutterVersion '3.47.9' -ExpectedJavaMajor 17
+$toolchain = Assert-AndroidBuildToolchain -ExpectedFlutterVersion '3.50.1' -ExpectedJavaMajor 17
 $flutterExecutable = $toolchain.FlutterCommand
 
 # Validation artifacts are CI-only and must never request production ads.

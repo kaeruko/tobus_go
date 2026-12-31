@@ -35,7 +35,7 @@ function Get-AndroidJavaRuntime {
 
 function Assert-AndroidBuildToolchain {
     param(
-        [string]$ExpectedFlutterVersion = '3.47.9',
+        [string]$ExpectedFlutterVersion = '3.50.1',
         [int]$ExpectedJavaMajor = 17
     )
 
